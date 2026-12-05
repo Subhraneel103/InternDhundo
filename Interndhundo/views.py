@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
@@ -72,6 +72,10 @@ def _generate_and_save_recommendations(request, application: Application) -> Non
 
 def index(request):
     return render(request, "index.html")
+
+
+def health(request):
+    return JsonResponse({"status": "ok"})
 
 
 def login_page(request):

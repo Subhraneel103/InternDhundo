@@ -1,0 +1,11 @@
+.git
+.venv
+.env
+.env.local
+.gemini_ratelimit.json
+__pycache__
+*.pyc
+db.sqlite3
+staticfiles
+.vscode
+.idea

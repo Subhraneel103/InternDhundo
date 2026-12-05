@@ -23,6 +23,10 @@ class SmokeTests(TestCase):
             response = self.client.get(reverse(url_name))
             self.assertEqual(response.status_code, 200)
 
+        health_resp = self.client.get(reverse("health"))
+        self.assertEqual(health_resp.status_code, 200)
+        self.assertEqual(health_resp.json(), {"status": "ok"})
+
     def test_protected_pages_require_login(self):
         for url_name in ("dashboard", "application"):
             response = self.client.get(reverse(url_name))
