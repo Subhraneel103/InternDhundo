@@ -1,11 +1,23 @@
 from django.urls import path
+from django.views.generic import RedirectView
+
 from . import views
 
 urlpatterns = [
     path("", views.index, name="index"),
-    path("Pages/login.html", views.login_page, name="login"),
-    path("Pages/dashboard.html", views.dashboard, name="dashboard"),
-    path("Pages/application.html", views.application_page, name="application"),
+    path("login/", views.login_page, name="login"),
+    path("dashboard/", views.dashboard, name="dashboard"),
+    path("application/", views.application_page, name="application"),
+    path("register/", views.register, name="register"),
     path("submit-application/", views.submit_application, name="submit_application"),
-    path("Pages/register.html", views.register, name="register"),
+    path(
+        "regenerate-recommendations/",
+        views.regenerate_recommendations,
+        name="regenerate_recommendations",
+    ),
+    # Legacy static-export path redirects
+    path("Pages/login.html", RedirectView.as_view(pattern_name="login", permanent=False)),
+    path("Pages/dashboard.html", RedirectView.as_view(pattern_name="dashboard", permanent=False)),
+    path("Pages/application.html", RedirectView.as_view(pattern_name="application", permanent=False)),
+    path("Pages/register.html", RedirectView.as_view(pattern_name="register", permanent=False)),
 ]

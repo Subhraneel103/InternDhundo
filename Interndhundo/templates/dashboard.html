@@ -88,7 +88,15 @@
 
   <section class="section">
     <div class="container">
-        <h2 class="section__title">Your AI-Powered Recommendations</h2>
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+          <h2 class="section__title" style="margin-bottom: 0;">Your AI-Powered Recommendations</h2>
+          {% if application %}
+            <form method="post" action="{% url 'regenerate_recommendations' %}" style="margin: 0;">
+              {% csrf_token %}
+              <button type="submit" class="btn btn--secondary">Regenerate AI Matches</button>
+            </form>
+          {% endif %}
+        </div>
 
         {% if messages %}
             {% for message in messages %}

@@ -30,3 +30,25 @@ class Application(models.Model):
 
     def __str__(self):
         return f"Application by {self.full_name} ({self.user.username if self.user else 'Guest'})"
+
+
+class Recommendation(models.Model):
+    application = models.ForeignKey(
+        Application, on_delete=models.CASCADE, related_name="recommendations"
+    )
+    internship_id = models.IntegerField()
+    title = models.CharField(max_length=255)
+    description = models.TextField(blank=True)
+    required_skills = models.TextField(blank=True)
+    match_score = models.FloatField(default=0.0)
+    match_score_pct = models.IntegerField(default=0)
+    match_reason = models.TextField(blank=True)
+    skill_gaps = models.JSONField(default=list, blank=True)
+    pipeline_mode = models.CharField(max_length=32, default="genai")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-match_score", "id"]
+
+    def __str__(self):
+        return f"{self.title} ({self.match_score_pct}%) for {self.application.full_name}"

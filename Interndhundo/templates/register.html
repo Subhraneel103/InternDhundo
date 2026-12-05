@@ -32,18 +32,26 @@
         <h2 class="section__title" style="margin-top:8px">Create your account</h2>
         <p class="section__subtitle" style="margin-bottom:18px">Start your journey to find the perfect internship</p>
 
+        {% if messages %}
+          {% for message in messages %}
+            <div class="message-{{ message.tags }}" style="margin-bottom: 12px;">
+              {{ message }}
+            </div>
+          {% endfor %}
+        {% endif %}
+
         <!-- Django form -->
         <form id="register-form" method="POST" action="{% url 'register' %}">
           {% csrf_token %}
           <div style="display:grid; gap:14px">
             <div class="form-group">
               <label for="username">Username</label>
-              <input id="username" name="username" type="text" placeholder="Choose a username" required class="form-input" />
+              <input id="username" name="username" type="text" placeholder="Choose a username" value="{{ form_values.username|default:'' }}" required class="form-input" />
             </div>
 
             <div class="form-group">
               <label for="email">Email</label>
-              <input id="email" name="email" type="email" placeholder="you@example.com" required class="form-input" />
+              <input id="email" name="email" type="email" placeholder="you@example.com" value="{{ form_values.email|default:'' }}" required class="form-input" />
             </div>
 
             <div class="form-group">

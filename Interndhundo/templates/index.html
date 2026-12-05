@@ -394,7 +394,14 @@ src="./Images/Ashoka-Stambha.jpeg" class="brand__img" alt="Ashoka Stambh" />
 <p>© 2025 Intern ढूंढो. All rights reserved.</p>
 </div>
 </footer>
-<script src="{% static 'js/script.js' %}"></script>
+  <script>
+    window.INTERNDHUNDO_ROUTES = {
+      home: "{% url 'index' %}",
+      auth: "{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}",
+      dashboard: "{% url 'dashboard' %}"
+    };
+  </script>
+  <script src="{% static 'js/script.js' %}"></script>
 </body>
 </html>
 ```

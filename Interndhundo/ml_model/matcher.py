@@ -17,6 +17,8 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
 
+from .rate_limiter import GeminiRateLimiter, get_rate_limiter
+
 logger = logging.getLogger(__name__)
 
 COMPONENTS_DIR = Path(__file__).resolve().parent / "model_components"
@@ -51,7 +53,7 @@ class RecommendationResponse(BaseModel):
 
 
 def _load_catalog() -> tuple[pd.DataFrame, Any, Any] | None:
-    """Lazily load the internship dataset and optional TF-IDF retrieval artifacts."""
+    """Lazily load the internship dataset and build the in-memory TF-IDF index."""
     global _catalog_df, _tfidf_vectorizer, _tfidf_vectors
 
     if _catalog_df is not None:
@@ -62,20 +64,26 @@ def _load_catalog() -> tuple[pd.DataFrame, Any, Any] | None:
             return _catalog_df, _tfidf_vectorizer, _tfidf_vectors
 
         try:
+            from sklearn.feature_extraction.text import TfidfVectorizer
+
             catalog_path = COMPONENTS_DIR / "indexed_internships.csv"
-            _catalog_df = pd.read_csv(catalog_path)
+            df = pd.read_csv(catalog_path)
+            corpus = (
+                df["title"].fillna("")
+                + " "
+                + df["required_skills"].fillna("")
+                + " "
+                + df["description"].fillna("")
+            ).tolist()
 
-            vectorizer_path = COMPONENTS_DIR / "tfidf_vectorizer.pkl"
-            vectors_path = COMPONENTS_DIR / "tfidf_vectors.pkl"
-            if vectorizer_path.exists() and vectors_path.exists():
-                import dill as pickle
+            vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2))
+            vectors = vectorizer.fit_transform(corpus)
 
-                with open(vectorizer_path, "rb") as f:
-                    _tfidf_vectorizer = pickle.load(f)
-                with open(vectors_path, "rb") as f:
-                    _tfidf_vectors = pickle.load(f)
+            _catalog_df = df
+            _tfidf_vectorizer = vectorizer
+            _tfidf_vectors = vectors
 
-            logger.info("Loaded %d internships for matching.", len(_catalog_df))
+            logger.info("Indexed %d internships in-memory for matching.", len(_catalog_df))
             return _catalog_df, _tfidf_vectorizer, _tfidf_vectors
         except FileNotFoundError:
             logger.exception("Internship catalog not found in '%s'.", COMPONENTS_DIR)
@@ -217,8 +225,13 @@ def _rerank_with_gemini(
 def _fallback_recommendations(
     candidates: pd.DataFrame,
     top_n: int,
+    reason: str | None = None,
+    pipeline_mode: str = "tfidf_fallback",
 ) -> list[dict[str, Any]]:
-    """Fallback ranking when GEMINI_API_KEY is unset or the API call fails."""
+    """Fallback ranking when GEMINI_API_KEY is unset, rate-limited, or fails."""
+    default_reason = (
+        "Matched via keyword & role similarity (configure GEMINI_API_KEY for GenAI reasoning)."
+    )
     results: list[dict[str, Any]] = []
     for _, row in candidates.head(top_n).iterrows():
         score = float(row.get("retrieval_score", 0.0))
@@ -230,9 +243,9 @@ def _fallback_recommendations(
                 "required_skills": str(row["required_skills"]),
                 "match_score": round(score, 3),
                 "match_score_pct": round(score * 100),
-                "match_reason": "Matched via keyword & role similarity (configure GEMINI_API_KEY for GenAI reasoning).",
+                "match_reason": reason or default_reason,
                 "skill_gaps": [],
-                "pipeline_mode": "tfidf_fallback",
+                "pipeline_mode": pipeline_mode,
             }
         )
     return results
@@ -242,6 +255,8 @@ def recommend_internships(
     application: Any,
     top_n: int = 5,
     candidate_limit: int = 20,
+    user_id: str | int | None = None,
+    rate_limiter: GeminiRateLimiter | None = None,
 ) -> list[dict[str, Any]] | None:
     """Return top matching internships for an Application, or None if catalog unavailable."""
     loaded = _load_catalog()
@@ -258,6 +273,20 @@ def recommend_internships(
     )
 
     if os.environ.get("GEMINI_API_KEY"):
+        limiter = rate_limiter or get_rate_limiter()
+        effective_user_id = (
+            user_id if user_id is not None else getattr(application, "user_id", None)
+        )
+        allowed, limit_reason = limiter.acquire(user_id=effective_user_id)
+        if not allowed:
+            logger.warning("Gemini API call skipped: %s", limit_reason)
+            return _fallback_recommendations(
+                candidates,
+                top_n=top_n,
+                reason=f"Matched via fast local ranking ({limit_reason})",
+                pipeline_mode="rate_limited",
+            )
+
         try:
             genai_results = _rerank_with_gemini(
                 application=application,

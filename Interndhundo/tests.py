@@ -1,5 +1,7 @@
-import sys
-from types import ModuleType, SimpleNamespace
+import json
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
@@ -11,7 +13,8 @@ from .ml_model.matcher import (
     RecommendationResponse,
     recommend_internships,
 )
-from .models import Application
+from .ml_model.rate_limiter import GeminiRateLimiter
+from .models import Application, Recommendation
 
 
 class SmokeTests(TestCase):
@@ -94,21 +97,18 @@ class GenAIMatcherTests(TestCase):
         mock_llm.with_structured_output.return_value = MagicMock()
         mock_llm_cls = MagicMock(return_value=mock_llm)
 
-        fake_lc_core = ModuleType("langchain_core")
-        fake_lc_prompts = ModuleType("langchain_core.prompts")
-        fake_lc_prompts.ChatPromptTemplate = mock_prompt_cls
-        fake_lc_google = ModuleType("langchain_google_genai")
-        fake_lc_google.ChatGoogleGenerativeAI = mock_llm_cls
-
-        with patch.dict(
-            sys.modules,
-            {
-                "langchain_core": fake_lc_core,
-                "langchain_core.prompts": fake_lc_prompts,
-                "langchain_google_genai": fake_lc_google,
-            },
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "langchain_core.prompts.ChatPromptTemplate", mock_prompt_cls
+        ), patch(
+            "langchain_google_genai.ChatGoogleGenerativeAI", mock_llm_cls
         ):
-            results = recommend_internships(self._sample_application(), top_n=2)
+            limiter = GeminiRateLimiter(
+                rpm_limit=10, rpd_limit=50, user_rpd_limit=10,
+                state_file=Path(tmpdir) / "rl.json",
+            )
+            results = recommend_internships(
+                self._sample_application(), top_n=2, user_id=42, rate_limiter=limiter
+            )
 
         self.assertIsNotNone(results)
         self.assertEqual(len(results), 2)
@@ -119,3 +119,211 @@ class GenAIMatcherTests(TestCase):
         mock_llm_cls.assert_called_once()
         mock_llm.with_structured_output.assert_called_once_with(RecommendationResponse)
         mock_chain.invoke.assert_called_once()
+
+
+class RateLimiterTests(TestCase):
+    def test_rpm_limit_blocks_excess_calls(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            limiter = GeminiRateLimiter(
+                rpm_limit=2, rpd_limit=100, user_rpd_limit=100,
+                state_file=Path(tmpdir) / "rl.json",
+            )
+            self.assertEqual(limiter.acquire(user_id=1), (True, ""))
+            self.assertEqual(limiter.acquire(user_id=1), (True, ""))
+            allowed, reason = limiter.acquire(user_id=1)
+            self.assertFalse(allowed)
+            self.assertIn("Per-minute", reason)
+
+    def test_daily_global_and_per_user_limits_persist(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "rl.json"
+            limiter = GeminiRateLimiter(
+                rpm_limit=100, rpd_limit=3, user_rpd_limit=2,
+                state_file=state_path,
+            )
+            self.assertTrue(limiter.acquire(user_id=10)[0])
+            self.assertTrue(limiter.acquire(user_id=10)[0])
+            # User 10 hits per-user daily limit (2)
+            allowed, reason = limiter.acquire(user_id=10)
+            self.assertFalse(allowed)
+            self.assertIn("per-user", reason)
+
+            # New limiter instance reading same state file sees global_count == 2
+            limiter2 = GeminiRateLimiter(
+                rpm_limit=100, rpd_limit=3, user_rpd_limit=2,
+                state_file=state_path,
+            )
+            self.assertTrue(limiter2.acquire(user_id=20)[0])
+            # Global daily limit (3) reached
+            allowed, reason = limiter2.acquire(user_id=20)
+            self.assertFalse(allowed)
+            self.assertIn("Daily global", reason)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}, clear=False)
+    def test_matcher_skips_gemini_when_rate_limited(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            limiter = GeminiRateLimiter(
+                rpm_limit=1, rpd_limit=1, user_rpd_limit=1,
+                state_file=Path(tmpdir) / "rl.json",
+            )
+            limiter.acquire(user_id=99)  # Exhaust quota
+
+            app = SimpleNamespace(
+                degree="B.Tech",
+                interested_roles="Backend Developer",
+                skills="Python, Django",
+                experience="API dev",
+                achievements="",
+                preference="Remote",
+                city="Delhi",
+            )
+            with patch("langchain_google_genai.ChatGoogleGenerativeAI") as mock_llm:
+                results = recommend_internships(
+                    app, top_n=3, user_id=99, rate_limiter=limiter
+                )
+                mock_llm.assert_not_called()
+
+            self.assertIsNotNone(results)
+            self.assertEqual(len(results), 3)
+            self.assertEqual(results[0]["pipeline_mode"], "rate_limited")
+
+
+class ApplicationSubmissionAndPersistenceTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="bob", password="strong-password-123"
+        )
+        self.client.force_login(self.user)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False)
+    def test_submit_with_empty_dob_normalizes_linkedin_and_persists_recommendations(self):
+        response = self.client.post(
+            reverse("submit_application"),
+            data={
+                "fullName": "Bob Builder",
+                "email": "bob@example.com",
+                "dob": "",
+                "linkedin": "linkedin.com/in/bobbuilder",
+                "skills": "Python, Django, SQL",
+                "interestedRoles": "Backend Developer",
+                "experience": "Built Django APIs",
+            },
+        )
+        self.assertRedirects(response, reverse("dashboard"))
+
+        app = Application.objects.get(user=self.user)
+        self.assertIsNone(app.dob)
+        self.assertEqual(app.linkedin, "https://linkedin.com/in/bobbuilder")
+        self.assertGreater(Recommendation.objects.filter(application=app).count(), 0)
+
+        # Dashboard should still show persisted recommendations across multiple refreshes
+        first_load = self.client.get(reverse("dashboard"))
+        second_load = self.client.get(reverse("dashboard"))
+        self.assertEqual(first_load.status_code, 200)
+        self.assertEqual(second_load.status_code, 200)
+        self.assertTrue(len(second_load.context["recommendations"]) > 0)
+
+    def test_submit_invalid_payload_returns_400_without_saving(self):
+        response = self.client.post(
+            reverse("submit_application"),
+            data={
+                "fullName": "",
+                "email": "not-an-email",
+                "dob": "2099-01-01",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Application.objects.filter(user=self.user).count(), 0)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False)
+    def test_application_prefills_updates_and_regenerates(self):
+        # Initial submission
+        self.client.post(
+            reverse("submit_application"),
+            data={
+                "fullName": "Bob Builder",
+                "email": "bob@example.com",
+                "skills": "Python, Django",
+                "interestedRoles": "Backend Developer",
+            },
+        )
+        # GET application page should pre-fill existing profile
+        prefill_resp = self.client.get(reverse("application"))
+        self.assertEqual(prefill_resp.status_code, 200)
+        self.assertContains(prefill_resp, "Bob Builder")
+        self.assertContains(prefill_resp, "Python, Django")
+
+        # Re-submitting updates the same Application instead of creating a duplicate
+        self.client.post(
+            reverse("submit_application"),
+            data={
+                "fullName": "Bob Builder Updated",
+                "email": "bob@example.com",
+                "skills": "Python, FastAPI, PostgreSQL",
+                "interestedRoles": "Backend Engineer",
+            },
+        )
+        self.assertEqual(Application.objects.filter(user=self.user).count(), 1)
+        app = Application.objects.get(user=self.user)
+        self.assertEqual(app.full_name, "Bob Builder Updated")
+
+        # Regenerate AI Matches endpoint refreshes recommendations
+        regen_resp = self.client.post(reverse("regenerate_recommendations"))
+        self.assertRedirects(regen_resp, reverse("dashboard"))
+        self.assertGreater(Recommendation.objects.filter(application=app).count(), 0)
+
+
+class AuthValidationTests(TestCase):
+    def test_register_rejects_weak_password_and_accepts_valid(self):
+        bad_resp = self.client.post(
+            reverse("register"),
+            data={
+                "username": "charlie",
+                "email": "charlie@example.com",
+                "password": "123",
+                "confirmPassword": "123",
+            },
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+        self.assertFalse(User.objects.filter(username="charlie").exists())
+
+        good_resp = self.client.post(
+            reverse("register"),
+            data={
+                "username": "charlie",
+                "email": "charlie@example.com",
+                "password": "StrongPassword!2026",
+                "confirmPassword": "StrongPassword!2026",
+            },
+        )
+        self.assertRedirects(good_resp, reverse("login"))
+        self.assertTrue(User.objects.filter(username="charlie").exists())
+
+    def test_login_rejects_empty_and_invalid_credentials(self):
+        empty_resp = self.client.post(
+            reverse("login"), data={"username": "", "password": ""}
+        )
+        self.assertEqual(empty_resp.status_code, 400)
+
+        bad_resp = self.client.post(
+            reverse("login"), data={"username": "nobody", "password": "wrong"}
+        )
+        self.assertEqual(bad_resp.status_code, 401)
+
+    def test_clean_routes_legacy_redirects_and_auth_aware_ctas(self):
+        # Legacy Pages/*.html routes redirect to clean routes
+        legacy_resp = self.client.get("/Pages/login.html")
+        self.assertRedirects(legacy_resp, reverse("login"))
+
+        # Password reset page renders
+        reset_resp = self.client.get(reverse("password_reset"))
+        self.assertEqual(reset_resp.status_code, 200)
+
+        # Guest sees login target on index; authenticated user sees dashboard target
+        guest_index = self.client.get(reverse("index"))
+        self.assertContains(guest_index, f'auth: "{reverse("login")}"')
+
+        user = User.objects.create_user(username="dana", password="StrongPassword!2026")
+        self.client.force_login(user)
+        auth_index = self.client.get(reverse("index"))
+        self.assertContains(auth_index, f'auth: "{reverse("dashboard")}"')
