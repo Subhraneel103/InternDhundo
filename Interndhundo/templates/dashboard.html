@@ -103,17 +103,24 @@
             <div class="recommendations-list">
                 {% for item in recommendations %}
                     <div class="card fade-up">
-                        <div class="card__title" style="font-size: 24px;">{{ item.title }}</div>
-                        <div class="card__desc" style="margin-bottom: 16px;">{{ item.description }}</div>
+                        <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;">
+                            <div class="card__title" style="font-size: 24px;">{{ item.title }}</div>
+                            {% if item.match_score_pct %}
+                                <span style="font-weight: 700; color: var(--primary); font-size: 14px;">
+                                    {{ item.match_score_pct }}% Match
+                                </span>
+                            {% endif %}
+                        </div>
+                        <div class="card__desc" style="margin-bottom: 12px;">{{ item.description }}</div>
                         <p><strong>Required Skills:</strong> {{ item.required_skills }}</p>
-                        <!-- <div class="score-container">
-                            <div class="score-main">
-                                Match Score: <span>{{ item.hybrid_score|floatformat:2 }}</span>
-                            </div>
-                            <div class="score-details muted">
-                                (TF-IDF: {{ item.tfidf_score|floatformat:2 }}, Semantic: {{ item.semantic_score|floatformat:2 }})
-                            </div>
-                        </div> -->
+                        {% if item.match_reason %}
+                            <p style="margin-top: 8px;"><strong>Why it fits:</strong> {{ item.match_reason }}</p>
+                        {% endif %}
+                        {% if item.skill_gaps %}
+                            <p class="muted" style="margin-top: 6px; font-size: 14px;">
+                                <strong>Skills to build:</strong> {{ item.skill_gaps|join:", " }}
+                            </p>
+                        {% endif %}
                     </div>
                 {% endfor %}
             </div>

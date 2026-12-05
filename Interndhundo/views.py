@@ -5,10 +5,7 @@ from django.contrib.auth.models import User
 from django.http import HttpResponse
 from django.contrib import messages
 from .models import Application
-import pandas as pd  # Import pandas
-
-# Import your AppConfig to access the globally loaded AI model
-from .apps import InterndhundoConfig  # ❗️IMPORTANT: Replace with your actual AppConfig name
+from .ml_model.matcher import recommend_internships
 
 def index(request):
     return render(request, "index.html")
@@ -76,38 +73,14 @@ def submit_application(request):
         )
         messages.success(request, "Application submitted successfully! See your AI recommendations below.")
         
-        # --- MODIFICATION START: Run the AI Model ---
-        recommendations = []
-        if InterndhundoConfig.matcher is not None:
-            matcher = InterndhundoConfig.matcher
-            weights = InterndhundoConfig.optimal_weights
-            nlp = InterndhundoConfig.nlp_model
-            
-            # Prepare the user profile from the submitted application
-            user_profile = pd.Series({
-                'interested_roles': application.interested_roles,
-                'skillsets': application.skills, # Ensure 'skills' from your form matches this
-                'experience': application.experience,
-                'achievements': application.achievements
-            })
-            
-            # Get recommendations
-            recommendations_df = matcher.match(
-                user_profile,
-                nlp=nlp,
-                top_n=5,
-                tfidf_weight=weights[0],
-                semantic_weight=weights[1]
-            )
-            filtered_df = recommendations_df[recommendations_df['hybrid_score'] >= 0.5]
-            recommendations = filtered_df.to_dict('records')
-        else:
+        # Run the two-stage GenAI recommendation pipeline
+        recommendations = recommend_internships(application, top_n=5)
+        if recommendations is None:
             messages.warning(request, "AI model not loaded. Cannot provide recommendations.")
+            recommendations = []
 
         # Store recommendations in the session to pass them to the dashboard
         request.session['recommendations'] = recommendations
-        
-        # --- MODIFICATION END ---
         
         return redirect("dashboard")
 
