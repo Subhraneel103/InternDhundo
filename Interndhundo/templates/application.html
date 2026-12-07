@@ -17,7 +17,7 @@
     <div class="container nav__inner">
       <div class="nav__brand" id="nav-home" style="cursor:pointer;">
         <div class="brand__logo">
-          <!-- <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" alt="Ashoka Stambh"> -->
+          <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" class="brand__img" alt="Ashoka Stambha">
         </div>
         <span class="brand__text">Intern ढूंढो</span>
       </div>
@@ -27,7 +27,7 @@
 
   <section class="section">
     <div class="container" style="max-width:1300px">
-      <div class="card fade-up" style="padding:28px">
+      <div class="card card--left fade-up" style="padding:28px">
         <h2 class="section__title" style="text-align:left;">Internship Application</h2>
         <p class="section__subtitle" style="text-align:left; margin-bottom:24px">
           Complete your profile to let our AI find the best opportunities for you.
@@ -41,7 +41,7 @@
           {% endfor %}
         {% endif %}
 
-        <div style="border: 1px dashed var(--border); border-radius: 12px; padding: 16px; margin-bottom: 22px; background: #fafafa;">
+        <div class="resume-box">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
             <div>
               <strong>Auto-Fill from Resume (PDF, max 2 MB)</strong>

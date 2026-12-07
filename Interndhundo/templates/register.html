@@ -41,7 +41,7 @@
         {% endif %}
 
         {% if clerk_publishable_key and clerk_frontend_api %}
-          <div id="clerk-sign-up" style="min-height: 280px;"></div>
+          <div id="clerk-sign-up" class="clerk-mount-wrap"></div>
           <p id="clerk-status" class="muted" style="text-align: center; margin-top: 12px; font-size: 13px;"></p>
           <input type="hidden" id="clerk-csrf" value="{{ csrf_token }}" />
         {% else %}

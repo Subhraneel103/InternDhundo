@@ -33,7 +33,7 @@
     <div class="container nav__inner">
       <div class="nav__brand" id="nav-home">
         <div class="brand__logo">
-          <!-- <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" class="brand__img" alt="Ashoka Stambh" /> -->
+          <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" class="brand__img" alt="Ashoka Stambha" />
         </div>
         <span class="brand__text">Intern ढूंढो</span>
       </div>
@@ -58,7 +58,7 @@
         {% endif %}
 
         {% if clerk_publishable_key and clerk_frontend_api %}
-          <div id="clerk-sign-in" style="min-height: 280px;"></div>
+          <div id="clerk-sign-in" class="clerk-mount-wrap"></div>
           <p id="clerk-status" class="muted" style="text-align: center; margin-top: 12px; font-size: 13px;"></p>
           <input type="hidden" id="clerk-csrf" value="{{ csrf_token }}" />
         {% else %}

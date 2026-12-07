@@ -18,13 +18,13 @@
 --radius:12px;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;font-family: 'Poppins', 'Noto Sans Devanagari', sans-serif;color:var(--primary);background:
+html,body{margin:0;min-height:100vh;font-family: 'Poppins', 'Noto Sans Devanagari', sans-serif;color:var(--primary);background:
 linear-gradient(130deg,var(--bg-grad1),var(--bg-grad2) 40%,var(--bg-grad3));}
 .container{max-width:1120px;margin:0 auto;padding:0 20px}
 /* Nav */
-.nav{position:sticky;top:0;backdrop-filter:saturate(1.2) blur(8px);background:rgba(255,255,255,.75);border-bottom:1px solid var(--border);z-index:20}
-.nav__inner{display:flex;align-items:center;justify-content:space-between;height:64px}
-.nav__brand{display:flex;align-items:center;gap:10px;cursor:pointer}
+.nav{position:sticky;top:0;backdrop-filter:saturate(1.2) blur(8px);background:rgba(255,255,255,.85);border-bottom:1px solid var(--border);z-index:20}
+.nav__inner{display:flex;align-items:center;justify-content:space-between;min-height:64px;gap:12px;flex-wrap:wrap;padding:8px 0}
+.nav__brand{display:flex;align-items:center;gap:10px;cursor:pointer;text-decoration:none;color:var(--primary)}
 .brand__logo {
   width:32px;
   height:32px;
@@ -33,10 +33,12 @@ linear-gradient(130deg,var(--bg-grad1),var(--bg-grad2) 40%,var(--bg-grad3));}
   justify-content:center;
 }
 .brand__text{font-weight:800;font-size:18px}
-.nav__links{display:none;gap:20px}
+.nav__links{display:none;gap:12px;align-items:center;flex-wrap:wrap}
+.nav__links--always{display:flex}
 @media (min-width:768px){.nav__links{display:flex}}
 /* Buttons */
-.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid transparent;border-radius:10px;padding:10px 16px;font-weight:600;font-size:14px;transition:.2s ease;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:10px;padding:10px 16px;font-weight:600;font-size:14px;line-height:1.2;text-decoration:none;transition:.2s ease;cursor:pointer}
+.btn:disabled{opacity:.65;cursor:not-allowed}
 .btn .icon{width:18px;height:18px}
 .btn .icon-sm{width:16px;height:16px}
 .btn--primary{background: linear-gradient(90deg, var(--orange), var(--blue));color:#fff;box-shadow:var(--shadow);border-radius: 999px;font-weight: 700;}
@@ -53,8 +55,7 @@ linear-gradient(130deg,var(--bg-grad1),var(--bg-grad2) 40%,var(--bg-grad3));}
 /* Add this to your CSS */
 .hero {
     background: linear-gradient(135deg, #fff8e1, #ffe0b2);
-    padding: 72px 0 96px;
-    margin-top: 64px; /* Add this line - matches your nav height */
+    padding: 64px 0 88px;
 }
 .hero__grid{display:grid;grid-template-columns:1fr;gap:40px;align-items:center}
 @media (min-width:1024px){.hero__grid{grid-template-columns:1.1fr .9fr}}
@@ -129,7 +130,8 @@ linear-gradient(130deg,var(--bg-grad1),var(--bg-grad2) 40%,var(--bg-grad3));}
 .footer__title{font-weight:700;margin-bottom:10px}
 .footer__list{list-style:none;margin:0;padding:0;display:grid;gap:8px;color:#c9ccdd}
 .footer__bar{border-top:1px solid rgba(255,255,255,.08);padding:16px 0;text-align:center;color:#b8bbcc}
-.muted{color:#b8bbcc}
+.muted{color:var(--muted)}
+.footer .muted{color:#d6c7b8}
 /* Utilities */
 .icon{width:18px;height:18px}
 .hidden{display:none}
@@ -351,4 +353,119 @@ box-shadow: 0 12px 32px rgba(31,41,55,.12);
     display: flex;
     align-items: center;
     gap: 12px;
+}
+
+/* --- Refined App Cards, Badges & Messages --- */
+.card--left {
+    text-align: left;
+}
+.recommendations-list .card,
+.catalog-grid .card {
+    text-align: left;
+}
+.rec-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+.match-badge {
+    display: inline-flex;
+    align-items: center;
+    background: #e7f6ef;
+    color: #157f4a;
+    border: 1px solid #b7e4cd;
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.rec-meta {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 2px 0 12px;
+}
+.rec-reason {
+    margin: 10px 0 0;
+    padding: 10px 14px;
+    background: #f9fafb;
+    border-left: 3px solid var(--blue);
+    border-radius: 6px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+.chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.skill-chip {
+    display: inline-flex;
+    align-items: center;
+    background: #eef6ee;
+    color: #166534;
+    border: 1px solid #cce7cc;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.gap-chip {
+    display: inline-flex;
+    align-items: center;
+    background: #fff7ed;
+    color: #9a3412;
+    border: 1px solid #fed7aa;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.status-pill {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: capitalize;
+    background: #f3f4f6;
+    color: #374151;
+}
+.status-pill--saved { background: #eff6ff; color: #1d4ed8; }
+.status-pill--applied { background: #ecfdf5; color: #047857; }
+.status-pill--interviewing { background: #fef3c7; color: #b45309; }
+.status-pill--offer { background: #dcfce7; color: #15803d; }
+.status-pill--rejected { background: #fee2e2; color: #b91c1c; }
+
+.message-success,
+.message-info,
+.message-warning,
+.message-error {
+    padding: 12px 16px;
+    margin-bottom: 16px;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 500;
+}
+.message-success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+.message-info { background: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+.message-warning { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; }
+.message-error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+
+.resume-box {
+    border: 1.5px dashed var(--border);
+    border-radius: 14px;
+    padding: 18px;
+    margin-bottom: 24px;
+    background: #fafafa;
+}
+.clerk-mount-wrap {
+    display: flex;
+    justify-content: center;
+    min-height: 280px;
 }

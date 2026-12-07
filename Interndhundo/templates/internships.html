@@ -12,18 +12,18 @@
   <style>
     .filter-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 24px; }
     .catalog-grid { display: grid; gap: 20px; }
-    .message-success { padding: 1em; margin-bottom: 1.5em; border-radius: 8px; background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
-    .message-info { padding: 1em; margin-bottom: 1.5em; border-radius: 8px; background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
   </style>
 </head>
 <body>
 <nav class="nav">
   <div class="container nav__inner">
-    <a href="{% url 'dashboard' %}" class="nav__brand" style="text-decoration:none;">
-      <div class="brand__logo"></div>
+    <a href="{% url 'dashboard' %}" class="nav__brand">
+      <div class="brand__logo">
+        <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" class="brand__img" alt="Ashoka Stambha">
+      </div>
       <span class="brand__text">Intern ढूंढो</span>
     </a>
-    <div class="nav__links">
+    <div class="nav__links nav__links--always">
       <a href="{% url 'dashboard' %}" class="btn btn--ghost">Dashboard</a>
       <a href="{% url 'application' %}" class="btn btn--ghost">My Profile</a>
       <form method="post" action="{% url 'logout' %}" style="display:inline;">
@@ -75,10 +75,10 @@
       <div class="catalog-grid">
         {% for item in page_obj %}
           <div class="card fade-up">
-            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;">
-              <div class="card__title" style="font-size: 22px;">{{ item.title }}</div>
+            <div class="rec-header">
+              <div class="card__title" style="font-size: 22px; margin: 0;">{{ item.title }}</div>
               {% if item.tracked_status %}
-                <span style="font-weight: 600; color: var(--primary); font-size: 13px;">{{ item.tracked_status|title }}</span>
+                <span class="status-pill status-pill--{{ item.tracked_status }}">{{ item.tracked_status }}</span>
               {% endif %}
             </div>
             {% if item.company or item.location or item.stipend %}
