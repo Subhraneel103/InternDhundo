@@ -25,6 +25,7 @@ class Application(models.Model):
     city = models.CharField(max_length=100, blank=True, null=True)
     experience = models.TextField(blank=True, null=True)
     skills = models.TextField(blank=True, null=True) # Renamed from 'skillsets' to 'skills' to match your form
+    profile_hash = models.CharField(max_length=64, blank=True, default="")
 
     created_at = models.DateTimeField(auto_now_add=True)
 

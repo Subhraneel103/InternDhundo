@@ -575,3 +575,45 @@ class ResumeParserTests(TestCase):
         self.assertEqual(fields["fullName"], "Frank Example")
         self.assertEqual(fields["skills"], "Python, Django, SQL")
         mock_chain.invoke.assert_called_once()
+
+
+class ProfileHashCachingTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="grace", password="StrongPassword!2026"
+        )
+        self.client.force_login(self.user)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False)
+    def test_unchanged_matching_profile_uses_cached_recommendations(self):
+        # First submission runs matcher and stores profile_hash
+        self.client.post(
+            reverse("submit_application"),
+            data={
+                "fullName": "Grace Hopper",
+                "email": "grace@example.com",
+                "skills": "Python, Compilers",
+                "interestedRoles": "Backend Developer",
+            },
+        )
+        app = Application.objects.get(user=self.user)
+        self.assertTrue(bool(app.profile_hash))
+
+        # Re-submitting with only phone changed should NOT call recommend_internships
+        with patch("Interndhundo.views.recommend_internships") as mock_rec:
+            self.client.post(
+                reverse("submit_application"),
+                data={
+                    "fullName": "Grace Hopper",
+                    "email": "grace@example.com",
+                    "phone": "9999999999",
+                    "skills": "Python, Compilers",
+                    "interestedRoles": "Backend Developer",
+                },
+            )
+            mock_rec.assert_not_called()
+
+        # Clicking Regenerate AI Matches forces a fresh call
+        with patch("Interndhundo.views.recommend_internships", return_value=[]) as mock_rec:
+            self.client.post(reverse("regenerate_recommendations"))
+            mock_rec.assert_called_once()

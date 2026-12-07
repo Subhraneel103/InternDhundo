@@ -1,3 +1,6 @@
+import hashlib
+import json
+
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
@@ -39,7 +42,36 @@ def _application_to_form_values(application: Application) -> dict:
     }
 
 
-def _generate_and_save_recommendations(request, application: Application) -> None:
+def compute_profile_hash(application: Application) -> str:
+    payload = {
+        "degree": (application.degree or "").strip().lower(),
+        "interested_roles": (application.interested_roles or "").strip().lower(),
+        "skills": (application.skills or "").strip().lower(),
+        "experience": (application.experience or "").strip().lower(),
+        "achievements": (application.achievements or "").strip().lower(),
+        "preference": (application.preference or "").strip().lower(),
+        "city": (application.city or "").strip().lower(),
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def _generate_and_save_recommendations(
+    request, application: Application, force: bool = False
+) -> None:
+    new_hash = compute_profile_hash(application)
+    if (
+        not force
+        and application.profile_hash == new_hash
+        and application.recommendations.exists()
+    ):
+        messages.info(
+            request,
+            "Matching profile unchanged — showing your cached recommendations.",
+        )
+        return
+
     recommendations = recommend_internships(
         application, top_n=5, user_id=request.user.id
     )
@@ -76,6 +108,8 @@ def _generate_and_save_recommendations(request, application: Application) -> Non
             for item in recommendations
         ]
     )
+    application.profile_hash = new_hash
+    application.save(update_fields=["profile_hash"])
 
 
 def index(request):
@@ -359,7 +393,7 @@ def regenerate_recommendations(request):
         messages.warning(request, "Please submit an application first.")
         return redirect("application")
 
-    _generate_and_save_recommendations(request, latest_application)
+    _generate_and_save_recommendations(request, latest_application, force=True)
     messages.success(request, "AI recommendations regenerated!")
     return redirect("dashboard")
 
