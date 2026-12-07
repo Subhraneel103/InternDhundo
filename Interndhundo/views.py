@@ -2,13 +2,15 @@ from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import User
+from django.core.paginator import Paginator
+from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .forms import ApplicationForm, RegisterForm
-from .ml_model.matcher import recommend_internships
-from .models import Application, Recommendation
+from .ml_model.matcher import _load_catalog, recommend_internships
+from .models import Application, Internship, InternshipTracker, Recommendation
 
 
 def _application_to_form_values(application: Application) -> dict:
@@ -117,6 +119,10 @@ def dashboard(request):
         if latest_application is not None
         else []
     )
+    tracked_list = list(InternshipTracker.objects.filter(user=request.user))
+    tracked_statuses = {item.external_id: item.status for item in tracked_list}
+    for rec in recommendations_data:
+        rec.tracked_status = tracked_statuses.get(rec.internship_id, "")
 
     return render(
         request,
@@ -124,8 +130,138 @@ def dashboard(request):
         {
             "recommendations": recommendations_data,
             "application": latest_application,
+            "tracked_internships": tracked_list,
         },
     )
+
+
+@login_required(login_url="login")
+def browse_internships(request):
+    query = (request.GET.get("q") or "").strip()
+    remote_only = request.GET.get("remote") == "1"
+    city = (request.GET.get("city") or "").strip()
+
+    qs = Internship.objects.filter(is_active=True)
+    if qs.exists():
+        if query:
+            qs = qs.filter(
+                Q(title__icontains=query)
+                | Q(company__icontains=query)
+                | Q(required_skills__icontains=query)
+                | Q(description__icontains=query)
+            )
+        if remote_only:
+            qs = qs.filter(is_remote=True)
+        if city:
+            qs = qs.filter(location__icontains=city)
+        items = list(qs)
+    else:
+        # Fallback to CSV catalog if DB table has not been seeded yet
+        loaded = _load_catalog()
+        items = []
+        if loaded is not None:
+            catalog_df = loaded[0]
+            for _, row in catalog_df.iterrows():
+                title = str(row.get("title", ""))
+                company = str(row.get("company", ""))
+                skills = str(row.get("required_skills", ""))
+                desc = str(row.get("description", ""))
+                location = str(row.get("location", "Remote"))
+                is_remote = bool(row.get("is_remote", True))
+                if query and query.lower() not in f"{title} {company} {skills} {desc}".lower():
+                    continue
+                if remote_only and not is_remote:
+                    continue
+                if city and city.lower() not in location.lower():
+                    continue
+                items.append(
+                    {
+                        "external_id": int(row["internship_id"]),
+                        "title": title,
+                        "company": company,
+                        "location": location,
+                        "is_remote": is_remote,
+                        "stipend": str(row.get("stipend", "")),
+                        "required_skills": skills,
+                        "description": desc,
+                        "apply_url": str(row.get("apply_url", "")),
+                    }
+                )
+
+    paginator = Paginator(items, 12)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    tracked_statuses = dict(
+        InternshipTracker.objects.filter(user=request.user).values_list(
+            "external_id", "status"
+        )
+    )
+    for item in page_obj:
+        ext_id = item["external_id"] if isinstance(item, dict) else item.external_id
+        status = tracked_statuses.get(ext_id, "")
+        if isinstance(item, dict):
+            item["tracked_status"] = status
+        else:
+            item.tracked_status = status
+
+    return render(
+        request,
+        "internships.html",
+        {
+            "page_obj": page_obj,
+            "query": query,
+            "remote_only": remote_only,
+            "city": city,
+        },
+    )
+
+
+@login_required(login_url="login")
+def track_internship(request, external_id: int):
+    if request.method != "POST":
+        return HttpResponse("Invalid request method", status=405)
+
+    action = (request.POST.get("status") or "saved").strip().lower()
+    next_url = request.POST.get("next") or ""
+    if not next_url or not url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}
+    ):
+        next_url = "dashboard"
+
+    if action == "remove":
+        InternshipTracker.objects.filter(
+            user=request.user, external_id=external_id
+        ).delete()
+        messages.info(request, "Removed internship from your tracker.")
+        return redirect(next_url)
+
+    valid_statuses = {choice[0] for choice in InternshipTracker.STATUS_CHOICES}
+    if action not in valid_statuses:
+        action = "saved"
+
+    internship_obj = Internship.objects.filter(external_id=external_id).first()
+    title = (request.POST.get("title") or (internship_obj.title if internship_obj else "")).strip()
+    company = (request.POST.get("company") or (internship_obj.company if internship_obj else "")).strip()
+    location = (request.POST.get("location") or (internship_obj.location if internship_obj else "")).strip()
+    apply_url = (request.POST.get("apply_url") or (internship_obj.apply_url if internship_obj else "")).strip()
+
+    if not title:
+        messages.error(request, "Could not identify internship to track.")
+        return redirect(next_url)
+
+    InternshipTracker.objects.update_or_create(
+        user=request.user,
+        external_id=external_id,
+        defaults={
+            "internship": internship_obj,
+            "title": title,
+            "company": company,
+            "location": location,
+            "apply_url": apply_url,
+            "status": action,
+        },
+    )
+    messages.success(request, f"Marked '{title}' as {action.title()}.")
+    return redirect(next_url)
 
 
 @login_required(login_url="login")

@@ -16,7 +16,7 @@ from .ml_model.matcher import (
     recommend_internships,
 )
 from .ml_model.rate_limiter import GeminiRateLimiter
-from .models import Application, Internship, Recommendation
+from .models import Application, Internship, InternshipTracker, Recommendation
 
 
 class SmokeTests(TestCase):
@@ -431,3 +431,78 @@ class InternshipCatalogAndFilteringTests(TestCase):
         offline_results = recommend_internships(offline_app, top_n=2)
         self.assertEqual(len(offline_results), 1)
         self.assertEqual(offline_results[0]["company"], "LocalCo")
+
+
+class BrowseAndTrackerTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="eve", password="StrongPassword!2026"
+        )
+        self.client.force_login(self.user)
+        Internship.objects.create(
+            external_id=7001,
+            title="Cloud Engineering Intern",
+            company="SkyScale",
+            location="Remote",
+            is_remote=True,
+            stipend="INR 25,000/mo",
+            required_skills="AWS Terraform Docker",
+            description="Manage cloud infrastructure.",
+            apply_url="https://example.com/7001",
+        )
+        Internship.objects.create(
+            external_id=7002,
+            title="Data Analyst Intern",
+            company="MetricLabs",
+            location="Bengaluru",
+            is_remote=False,
+            stipend="INR 20,000/mo",
+            required_skills="SQL Python PowerBI",
+            description="Build analytics dashboards.",
+            apply_url="https://example.com/7002",
+        )
+
+    def test_browse_internships_filters_by_query_remote_and_city(self):
+        resp_all = self.client.get(reverse("browse_internships"))
+        self.assertEqual(resp_all.status_code, 200)
+        self.assertContains(resp_all, "Cloud Engineering Intern")
+        self.assertContains(resp_all, "Data Analyst Intern")
+
+        resp_remote = self.client.get(reverse("browse_internships"), {"remote": "1"})
+        self.assertContains(resp_remote, "Cloud Engineering Intern")
+        self.assertNotContains(resp_remote, "Data Analyst Intern")
+
+        resp_city = self.client.get(
+            reverse("browse_internships"), {"q": "SQL", "city": "Bengaluru"}
+        )
+        self.assertContains(resp_city, "Data Analyst Intern")
+        self.assertNotContains(resp_city, "Cloud Engineering Intern")
+
+    def test_track_internship_save_update_and_remove(self):
+        # Save
+        save_resp = self.client.post(
+            reverse("track_internship", args=[7001]),
+            data={"status": "saved", "next": reverse("dashboard")},
+        )
+        self.assertRedirects(save_resp, reverse("dashboard"))
+        tracked = InternshipTracker.objects.get(user=self.user, external_id=7001)
+        self.assertEqual(tracked.status, "saved")
+
+        # Update to interviewing and verify it appears on dashboard
+        self.client.post(
+            reverse("track_internship", args=[7001]),
+            data={"status": "interviewing", "next": reverse("dashboard")},
+        )
+        tracked.refresh_from_db()
+        self.assertEqual(tracked.status, "interviewing")
+        dash = self.client.get(reverse("dashboard"))
+        self.assertContains(dash, "Cloud Engineering Intern")
+
+        # Remove
+        self.client.post(
+            reverse("track_internship", args=[7001]),
+            data={"status": "remove", "next": reverse("dashboard")},
+        )
+        self.assertFalse(
+            InternshipTracker.objects.filter(user=self.user, external_id=7001).exists()
+        )

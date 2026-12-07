@@ -16,6 +16,12 @@ urlpatterns = [
         views.regenerate_recommendations,
         name="regenerate_recommendations",
     ),
+    path("internships/", views.browse_internships, name="browse_internships"),
+    path(
+        "internships/<int:external_id>/track/",
+        views.track_internship,
+        name="track_internship",
+    ),
     # Legacy static-export path redirects
     path("Pages/login.html", RedirectView.as_view(pattern_name="login", permanent=False)),
     path("Pages/dashboard.html", RedirectView.as_view(pattern_name="dashboard", permanent=False)),

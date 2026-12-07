@@ -80,3 +80,38 @@ class Recommendation(models.Model):
 
     def __str__(self):
         return f"{self.title} ({self.match_score_pct}%) for {self.application.full_name}"
+
+
+class InternshipTracker(models.Model):
+    STATUS_CHOICES = [
+        ("saved", "Saved"),
+        ("applied", "Applied"),
+        ("interviewing", "Interviewing"),
+        ("offer", "Offer"),
+        ("rejected", "Rejected"),
+    ]
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="tracked_internships"
+    )
+    internship = models.ForeignKey(
+        Internship, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    external_id = models.IntegerField()
+    title = models.CharField(max_length=255)
+    company = models.CharField(max_length=255, blank=True, default="")
+    location = models.CharField(max_length=150, blank=True, default="")
+    apply_url = models.URLField(blank=True, default="")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="saved")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "external_id"], name="unique_user_internship_track"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.user.username}: {self.title} [{self.status}]"

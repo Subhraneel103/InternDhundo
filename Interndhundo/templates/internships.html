@@ -1,0 +1,148 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"/>
+  <title>Browse Internships — Intern ढूंढो</title>
+  <link rel="icon" href="{% static 'images/Ashoka-Stambha.jpeg' %}" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'css/style.css' %}">
+  <style>
+    .filter-bar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 24px; }
+    .catalog-grid { display: grid; gap: 20px; }
+    .message-success { padding: 1em; margin-bottom: 1.5em; border-radius: 8px; background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+    .message-info { padding: 1em; margin-bottom: 1.5em; border-radius: 8px; background-color: #d1ecf1; color: #0c5460; border: 1px solid #bee5eb; }
+  </style>
+</head>
+<body>
+<nav class="nav">
+  <div class="container nav__inner">
+    <a href="{% url 'dashboard' %}" class="nav__brand" style="text-decoration:none;">
+      <div class="brand__logo"></div>
+      <span class="brand__text">Intern ढूंढो</span>
+    </a>
+    <div class="nav__links">
+      <a href="{% url 'dashboard' %}" class="btn btn--ghost">Dashboard</a>
+      <a href="{% url 'application' %}" class="btn btn--ghost">My Profile</a>
+      <form method="post" action="{% url 'logout' %}" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn--outline">Log Out</button>
+      </form>
+    </div>
+  </div>
+</nav>
+
+<main>
+  <section class="section">
+    <div class="container">
+      <h1 class="hero__title" style="font-size: 36px; margin-bottom: 18px;">Browse Internships</h1>
+
+      {% if messages %}
+        {% for message in messages %}
+          <div class="message-{{ message.tags }}">{{ message }}</div>
+        {% endfor %}
+      {% endif %}
+
+      <form method="get" action="{% url 'browse_internships' %}" class="filter-bar">
+        <input
+          type="text"
+          name="q"
+          value="{{ query }}"
+          placeholder="Search role, company, or skill (e.g. Python, Cloud)..."
+          class="form-input"
+          style="flex: 2; min-width: 240px;"
+        />
+        <input
+          type="text"
+          name="city"
+          value="{{ city }}"
+          placeholder="City (e.g. Bengaluru)"
+          class="form-input"
+          style="flex: 1; min-width: 160px;"
+        />
+        <label style="display: flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer;">
+          <input type="checkbox" name="remote" value="1" {% if remote_only %}checked{% endif %} />
+          Remote only
+        </label>
+        <button type="submit" class="btn btn--primary">Search</button>
+        {% if query or city or remote_only %}
+          <a href="{% url 'browse_internships' %}" class="btn btn--ghost">Reset</a>
+        {% endif %}
+      </form>
+
+      <div class="catalog-grid">
+        {% for item in page_obj %}
+          <div class="card fade-up">
+            <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap;">
+              <div class="card__title" style="font-size: 22px;">{{ item.title }}</div>
+              {% if item.tracked_status %}
+                <span style="font-weight: 600; color: var(--primary); font-size: 13px;">{{ item.tracked_status|title }}</span>
+              {% endif %}
+            </div>
+            {% if item.company or item.location or item.stipend %}
+              <p class="muted" style="margin: 4px 0 10px; font-size: 14px;">
+                {% if item.company %}<strong>{{ item.company }}</strong>{% endif %}
+                {% if item.location %}{% if item.company %} · {% endif %}{{ item.location }}{% endif %}
+                {% if item.stipend %} · {{ item.stipend }}{% endif %}
+              </p>
+            {% endif %}
+            <div class="card__desc" style="margin-bottom: 10px;">{{ item.description }}</div>
+            <p><strong>Required Skills:</strong> {{ item.required_skills }}</p>
+
+            <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap;">
+              {% if item.apply_url %}
+                <a href="{{ item.apply_url }}" target="_blank" rel="noopener noreferrer" class="btn btn--primary">Apply Now</a>
+              {% endif %}
+              <form method="post" action="{% url 'track_internship' item.external_id %}" style="margin:0;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="title" value="{{ item.title }}">
+                <input type="hidden" name="company" value="{{ item.company }}">
+                <input type="hidden" name="location" value="{{ item.location }}">
+                <input type="hidden" name="apply_url" value="{{ item.apply_url }}">
+                <input type="hidden" name="status" value="saved">
+                <button type="submit" class="btn btn--outline">
+                  {% if item.tracked_status == 'saved' %}Saved ✓{% else %}Save{% endif %}
+                </button>
+              </form>
+              <form method="post" action="{% url 'track_internship' item.external_id %}" style="margin:0;">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                <input type="hidden" name="title" value="{{ item.title }}">
+                <input type="hidden" name="company" value="{{ item.company }}">
+                <input type="hidden" name="location" value="{{ item.location }}">
+                <input type="hidden" name="apply_url" value="{{ item.apply_url }}">
+                <input type="hidden" name="status" value="applied">
+                <button type="submit" class="btn btn--secondary">
+                  {% if item.tracked_status == 'applied' %}Applied ✓{% else %}Mark Applied{% endif %}
+                </button>
+              </form>
+            </div>
+          </div>
+        {% empty %}
+          <div class="allocated-list">
+            <p class="muted" style="text-align: center; padding: 16px 0;">
+              No internships matched your filters.
+            </p>
+          </div>
+        {% endfor %}
+      </div>
+
+      {% if page_obj.paginator.num_pages > 1 %}
+        <div style="display: flex; justify-content: center; gap: 12px; align-items: center; margin-top: 28px;">
+          {% if page_obj.has_previous %}
+            <a href="?q={{ query|urlencode }}&city={{ city|urlencode }}{% if remote_only %}&remote=1{% endif %}&page={{ page_obj.previous_page_number }}" class="btn btn--outline">Previous</a>
+          {% endif %}
+          <span class="muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+          {% if page_obj.has_next %}
+            <a href="?q={{ query|urlencode }}&city={{ city|urlencode }}{% if remote_only %}&remote=1{% endif %}&page={{ page_obj.next_page_number }}" class="btn btn--outline">Next</a>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </section>
+</main>
+</body>
+</html>

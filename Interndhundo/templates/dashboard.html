@@ -37,6 +37,7 @@
       <span class="muted" style="margin-right:15px;">
         Welcome, <strong>{{ request.user.username }}</strong>
       </span>
+      <a href="{% url 'browse_internships' %}" class="btn btn--ghost">Browse Internships</a>
       <a href="{% url 'application' %}" class="btn btn--ghost">My Profile</a>
       <form method="post" action="{% url 'logout' %}" style="display:inline;">
         {% csrf_token %}
@@ -139,11 +140,40 @@
                                 <strong>Skills to build:</strong> {{ item.skill_gaps|join:", " }}
                             </p>
                         {% endif %}
-                        {% if item.apply_url %}
-                            <div style="margin-top: 12px;">
-                                <a href="{{ item.apply_url }}" target="_blank" rel="noopener noreferrer" class="btn btn--primary">
-                                    Apply Now
-                                </a>
+                        {% if item.apply_url or item.internship_id %}
+                            <div style="margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                                {% if item.apply_url %}
+                                    <a href="{{ item.apply_url }}" target="_blank" rel="noopener noreferrer" class="btn btn--primary">
+                                        Apply Now
+                                    </a>
+                                {% endif %}
+                                <form method="post" action="{% url 'track_internship' item.internship_id %}" style="margin:0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'dashboard' %}">
+                                    <input type="hidden" name="title" value="{{ item.title }}">
+                                    <input type="hidden" name="company" value="{{ item.company }}">
+                                    <input type="hidden" name="location" value="{{ item.location }}">
+                                    <input type="hidden" name="apply_url" value="{{ item.apply_url }}">
+                                    <input type="hidden" name="status" value="saved">
+                                    <button type="submit" class="btn btn--outline">
+                                        {% if item.tracked_status == 'saved' %}Saved ✓{% else %}Save{% endif %}
+                                    </button>
+                                </form>
+                                <form method="post" action="{% url 'track_internship' item.internship_id %}" style="margin:0;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="next" value="{% url 'dashboard' %}">
+                                    <input type="hidden" name="title" value="{{ item.title }}">
+                                    <input type="hidden" name="company" value="{{ item.company }}">
+                                    <input type="hidden" name="location" value="{{ item.location }}">
+                                    <input type="hidden" name="apply_url" value="{{ item.apply_url }}">
+                                    <input type="hidden" name="status" value="applied">
+                                    <button type="submit" class="btn btn--secondary">
+                                        {% if item.tracked_status == 'applied' %}Applied ✓{% else %}Mark Applied{% endif %}
+                                    </button>
+                                </form>
+                                {% if item.tracked_status %}
+                                    <span class="muted" style="font-size: 13px;">Status: <strong>{{ item.tracked_status|title }}</strong></span>
+                                {% endif %}
                             </div>
                         {% endif %}
                     </div>
@@ -156,6 +186,63 @@
                 </p>
             </div>
         {% endif %}
+    </div>
+  </section>
+
+  <section class="section section--muted">
+    <div class="container">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
+        <h2 class="section__title" style="margin-bottom: 0;">Saved &amp; Applied Tracker</h2>
+        <a href="{% url 'browse_internships' %}" class="btn btn--secondary">Browse All Internships</a>
+      </div>
+
+      {% if tracked_internships %}
+        <div class="recommendations-list">
+          {% for tracked in tracked_internships %}
+            <div class="card fade-up" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+              <div>
+                <div class="card__title" style="font-size: 20px;">{{ tracked.title }}</div>
+                {% if tracked.company or tracked.location %}
+                  <p class="muted" style="margin: 4px 0 0; font-size: 14px;">
+                    {% if tracked.company %}<strong>{{ tracked.company }}</strong>{% endif %}
+                    {% if tracked.location %}{% if tracked.company %} · {% endif %}{{ tracked.location }}{% endif %}
+                  </p>
+                {% endif %}
+              </div>
+              <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                {% if tracked.apply_url %}
+                  <a href="{{ tracked.apply_url }}" target="_blank" rel="noopener noreferrer" class="btn btn--outline">Open Link</a>
+                {% endif %}
+                <form method="post" action="{% url 'track_internship' tracked.external_id %}" style="display: flex; gap: 8px; align-items: center; margin: 0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{% url 'dashboard' %}">
+                  <input type="hidden" name="title" value="{{ tracked.title }}">
+                  <select name="status" class="form-input" style="padding: 8px 10px; min-width: 140px;">
+                    <option value="saved" {% if tracked.status == 'saved' %}selected{% endif %}>Saved</option>
+                    <option value="applied" {% if tracked.status == 'applied' %}selected{% endif %}>Applied</option>
+                    <option value="interviewing" {% if tracked.status == 'interviewing' %}selected{% endif %}>Interviewing</option>
+                    <option value="offer" {% if tracked.status == 'offer' %}selected{% endif %}>Offer</option>
+                    <option value="rejected" {% if tracked.status == 'rejected' %}selected{% endif %}>Rejected</option>
+                  </select>
+                  <button type="submit" class="btn btn--primary">Update</button>
+                </form>
+                <form method="post" action="{% url 'track_internship' tracked.external_id %}" style="margin: 0;">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="{% url 'dashboard' %}">
+                  <input type="hidden" name="status" value="remove">
+                  <button type="submit" class="btn btn--ghost">Remove</button>
+                </form>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="allocated-list">
+          <p class="muted" style="text-align: center; padding: 10px 0;">
+            No saved or applied internships yet. Save a match above or <a href="{% url 'browse_internships' %}">browse all internships</a>.
+          </p>
+        </div>
+      {% endif %}
     </div>
   </section>
   </main>

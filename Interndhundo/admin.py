@@ -1,5 +1,12 @@
 from django.contrib import admin
-from .models import Application, Internship, Recommendation
+from .models import Application, Internship, InternshipTracker, Recommendation
+
+
+@admin.register(InternshipTracker)
+class InternshipTrackerAdmin(admin.ModelAdmin):
+    list_display = ("user", "title", "company", "status", "updated_at")
+    list_filter = ("status", "updated_at")
+    search_fields = ("user__username", "title", "company")
 
 
 @admin.register(Internship)
