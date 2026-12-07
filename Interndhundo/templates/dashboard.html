@@ -35,11 +35,11 @@
     </div>
     <div class="nav__links">
       <span class="muted" style="margin-right:15px;">
-        Welcome, <strong>{{ request.user.username }}</strong>
+        Welcome, <strong>{{ request.user.first_name|default:request.user.email|default:request.user.username }}</strong>
       </span>
       <a href="{% url 'browse_internships' %}" class="btn btn--ghost">Browse Internships</a>
       <a href="{% url 'application' %}" class="btn btn--ghost">My Profile</a>
-      <form method="post" action="{% url 'logout' %}" style="display:inline;">
+      <form id="logout-form" method="post" action="{% url 'logout' %}" style="display:inline;">
         {% csrf_token %}
         <button type="submit" class="btn btn--outline">Log Out</button>
       </form>
@@ -285,5 +285,29 @@
   }
 </script>
 
+{% if clerk_publishable_key and clerk_frontend_api %}
+<script
+  async
+  crossorigin="anonymous"
+  data-clerk-publishable-key="{{ clerk_publishable_key }}"
+  src="{{ clerk_frontend_api }}/npm/@clerk/clerk-js@latest/dist/clerk.browser.js"
+></script>
+<script>
+  window.addEventListener("load", async function () {
+    if (!window.Clerk) return;
+    await window.Clerk.load();
+    const logoutForm = document.getElementById("logout-form");
+    if (logoutForm) {
+      logoutForm.addEventListener("submit", async function (e) {
+        if (window.Clerk.session) {
+          e.preventDefault();
+          try { await window.Clerk.signOut(); } catch (err) {}
+          logoutForm.submit();
+        }
+      });
+    }
+  });
+</script>
+{% endif %}
 </body>
 </html>

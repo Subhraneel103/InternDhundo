@@ -7,8 +7,10 @@ from unittest.mock import MagicMock, patch
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+
+from .clerk_auth import get_clerk_frontend_api, sync_django_user
 
 from .ml_model.matcher import (
     RankedInternship,
@@ -643,3 +645,54 @@ class AsyncMatchingEndpointTests(TestCase):
         self.assertEqual(data["status"], "ok")
         self.assertGreater(data["count"], 0)
         self.assertEqual(Recommendation.objects.filter(application=app).count(), data["count"])
+
+
+class ClerkAuthTests(TestCase):
+    def test_get_clerk_frontend_api_decodes_publishable_key(self):
+        # base64("example.clerk.accounts.dev$") == "ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk"
+        pk = "pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk"
+        self.assertEqual(get_clerk_frontend_api(pk), "https://example.clerk.accounts.dev")
+
+    def test_sync_django_user_creates_and_links_by_email(self):
+        with patch("Interndhundo.clerk_auth._fetch_clerk_user_profile", return_value={}):
+            user = sync_django_user(
+                {"sub": "user_2abc", "email": "clerk@example.com", "first_name": "Clerk"}
+            )
+        self.assertEqual(user.username, "user_2abc")
+        self.assertFalse(user.has_usable_password())
+
+        # Existing user with matching email is reused
+        existing = User.objects.create_user(
+            username="legacy_user", email="legacy@example.com", password="Password123!"
+        )
+        with patch("Interndhundo.clerk_auth._fetch_clerk_user_profile", return_value={}):
+            linked = sync_django_user({"sub": "user_9xyz", "email": "legacy@example.com"})
+        self.assertEqual(linked.id, existing.id)
+
+    def test_clerk_callback_logs_in_and_rejects_bad_tokens(self):
+        missing = self.client.post(
+            reverse("clerk_callback"),
+            data=json.dumps({}),
+            content_type="application/json",
+        )
+        self.assertEqual(missing.status_code, 400)
+
+        with patch(
+            "Interndhundo.views.verify_clerk_token",
+            return_value={"sub": "user_2valid", "email": "valid@example.com"},
+        ), patch("Interndhundo.clerk_auth._fetch_clerk_user_profile", return_value={}):
+            ok_resp = self.client.post(
+                reverse("clerk_callback"),
+                data=json.dumps({"token": "fake.jwt.token", "next": "/dashboard/"}),
+                content_type="application/json",
+            )
+        self.assertEqual(ok_resp.status_code, 200)
+        self.assertEqual(ok_resp.json()["redirect"], "/dashboard/")
+        self.assertEqual(self.client.get(reverse("dashboard")).status_code, 200)
+
+    @override_settings(CLERK_PUBLISHABLE_KEY="pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk")
+    def test_login_and_register_render_clerk_mount_when_configured(self):
+        login_resp = self.client.get(reverse("login"))
+        self.assertContains(login_resp, "clerk-sign-in")
+        reg_resp = self.client.get(reverse("register"))
+        self.assertContains(reg_resp, "clerk-sign-up")

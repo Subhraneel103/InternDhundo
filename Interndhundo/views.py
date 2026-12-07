@@ -2,6 +2,7 @@ import hashlib
 import json
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
@@ -12,6 +13,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
+from .clerk_auth import get_clerk_frontend_api, sync_django_user, verify_clerk_token
 from .forms import ApplicationForm, RegisterForm
 from .ml_model.matcher import (
     _load_catalog,
@@ -131,13 +133,20 @@ def health(request):
     return JsonResponse({"status": "ok"})
 
 
+def _clerk_context() -> dict:
+    return {
+        "clerk_publishable_key": getattr(settings, "CLERK_PUBLISHABLE_KEY", ""),
+        "clerk_frontend_api": get_clerk_frontend_api(),
+    }
+
+
 def login_page(request):
     if request.method == "POST":
         username = (request.POST.get("username") or "").strip()
         password = request.POST.get("password") or ""
         if not username or not password:
             messages.error(request, "Both username and password are required.")
-            return render(request, "login.html", status=400)
+            return render(request, "login.html", _clerk_context(), status=400)
 
         user = authenticate(request, username=username, password=password)
         if user is not None:
@@ -151,8 +160,40 @@ def login_page(request):
             return redirect("dashboard")
 
         messages.error(request, "Invalid username or password.")
-        return render(request, "login.html", status=401)
-    return render(request, "login.html")
+        return render(request, "login.html", _clerk_context(), status=401)
+    return render(request, "login.html", _clerk_context())
+
+
+def clerk_callback(request):
+    """Verify a Clerk session JWT and log the corresponding Django user in."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    try:
+        body = json.loads(request.body.decode("utf-8") or "{}")
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return JsonResponse({"error": "Invalid JSON payload."}, status=400)
+
+    token = (body.get("token") or "").strip()
+    if not token:
+        return JsonResponse({"error": "Missing Clerk token."}, status=400)
+
+    try:
+        claims = verify_clerk_token(token)
+        user = sync_django_user(claims)
+    except RuntimeError as exc:
+        return JsonResponse({"error": str(exc)}, status=503)
+    except Exception:
+        return JsonResponse({"error": "Invalid or expired Clerk session."}, status=401)
+
+    login(request, user)
+    next_url = body.get("next") or ""
+    if not next_url or not url_has_allowed_host_and_scheme(
+        next_url, allowed_hosts={request.get_host()}
+    ):
+        next_url = "/dashboard/"
+
+    return JsonResponse({"status": "ok", "redirect": next_url})
 
 
 @login_required(login_url="login")
@@ -177,6 +218,7 @@ def dashboard(request):
             "recommendations": recommendations_data,
             "application": latest_application,
             "tracked_internships": tracked_list,
+            **_clerk_context(),
         },
     )
 
@@ -452,7 +494,7 @@ def register(request):
             return render(
                 request,
                 "register.html",
-                {"form": form, "form_values": request.POST},
+                {"form": form, "form_values": request.POST, **_clerk_context()},
                 status=400,
             )
 
@@ -464,4 +506,4 @@ def register(request):
         messages.success(request, "Account created successfully! Please log in.")
         return redirect("login")
 
-    return render(request, "register.html")
+    return render(request, "register.html", _clerk_context())

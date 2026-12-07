@@ -57,7 +57,12 @@
           {% endfor %}
         {% endif %}
 
-        <!-- ✅ Django form setup -->
+        {% if clerk_publishable_key and clerk_frontend_api %}
+          <div id="clerk-sign-in" style="min-height: 280px;"></div>
+          <p id="clerk-status" class="muted" style="text-align: center; margin-top: 12px; font-size: 13px;"></p>
+          <input type="hidden" id="clerk-csrf" value="{{ csrf_token }}" />
+        {% else %}
+        <!-- Fallback Django form when Clerk keys are not configured -->
         <form method="POST" action="{% url 'login' %}" class="login__form">
           {% csrf_token %}
           <div style="display:grid; gap:12px">
@@ -101,6 +106,7 @@
             <p id="login-msg" class="muted" style="margin-top:12px; color:red">{{ error }}</p>
           {% endif %}
         </form>
+        {% endif %}
       </div>
     </div>
   </section>
@@ -150,5 +156,68 @@
     };
   </script>
   <script src="{% static 'js/script.js' %}"></script>
+  {% if clerk_publishable_key and clerk_frontend_api %}
+  <script
+    async
+    crossorigin="anonymous"
+    data-clerk-publishable-key="{{ clerk_publishable_key }}"
+    src="{{ clerk_frontend_api }}/npm/@clerk/clerk-js@latest/dist/clerk.browser.js"
+  ></script>
+  <script>
+    window.addEventListener("load", async function () {
+      if (!window.Clerk) return;
+      await window.Clerk.load();
+
+      const statusEl = document.getElementById("clerk-status");
+      const csrfToken = (document.getElementById("clerk-csrf") || {}).value || "";
+      let syncing = false;
+
+      async function syncSession() {
+        if (syncing || !window.Clerk.session) return;
+        syncing = true;
+        if (statusEl) statusEl.textContent = "Signing you in...";
+        try {
+          const token = await window.Clerk.session.getToken();
+          const resp = await fetch("{% url 'clerk_callback' %}", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRFToken": csrfToken,
+            },
+            body: JSON.stringify({
+              token: token,
+              next: new URLSearchParams(window.location.search).get("next") || "",
+            }),
+          });
+          const data = await resp.json();
+          if (resp.ok && data.redirect) {
+            window.location.href = data.redirect;
+            return;
+          }
+          if (statusEl) statusEl.textContent = data.error || "Sign-in verification failed.";
+        } catch (err) {
+          if (statusEl) statusEl.textContent = "Network error during sign-in.";
+        } finally {
+          syncing = false;
+        }
+      }
+
+      if (window.Clerk.user && window.Clerk.session) {
+        await syncSession();
+        return;
+      }
+
+      const mountEl = document.getElementById("clerk-sign-in");
+      if (mountEl) {
+        window.Clerk.mountSignIn(mountEl, {
+          signUpUrl: "{% url 'register' %}",
+        });
+      }
+      window.Clerk.addListener(({ session }) => {
+        if (session) syncSession();
+      });
+    });
+  </script>
+  {% endif %}
 </body>
 </html>

@@ -206,6 +206,9 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'dashboard'
 LOGOUT_REDIRECT_URL = 'index'
 
+CLERK_PUBLISHABLE_KEY = os.environ.get('CLERK_PUBLISHABLE_KEY', '').strip()
+CLERK_SECRET_KEY = os.environ.get('CLERK_SECRET_KEY', '').strip()
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
