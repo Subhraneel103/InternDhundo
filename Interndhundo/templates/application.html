@@ -164,7 +164,7 @@
           </fieldset>
 
           <div style="display:flex; justify-content:center">
-            <button type="submit" class="btn btn--primary btn--lg" style="margin-top:18px; width:15%;">
+            <button type="submit" class="btn btn--primary btn--lg" style="margin-top:18px; min-width:220px;">
               Submit Application
             </button>
           </div>
@@ -186,6 +186,15 @@
     document.getElementById("copyright-year").textContent = new Date().getFullYear();
     document.getElementById("nav-home").addEventListener("click", () => {
       window.location.href = "{% url 'dashboard' %}";
+    });
+
+    const offlineOptions = document.getElementById("offline-options");
+    document.querySelectorAll('input[name="preference"]').forEach((radio) => {
+      radio.addEventListener("change", function () {
+        if (offlineOptions) {
+          offlineOptions.style.display = this.value === "offline" ? "block" : "none";
+        }
+      });
     });
   </script>
 </body>

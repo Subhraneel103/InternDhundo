@@ -38,7 +38,7 @@
         <span class="brand__text">Intern ढूंढो</span>
       </div>
       <div class="nav__links"></div>
-      <button class="btn btn--secondary" id="login-back">Back</button>
+      <a href="{% url 'index' %}" class="btn btn--secondary">Back to Home</a>
     </div>
   </nav>
 
@@ -142,7 +142,13 @@
     </div>
   </footer>
 
+  <script>
+    window.INTERNDHUNDO_ROUTES = {
+      home: "{% url 'index' %}",
+      auth: "{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}",
+      dashboard: "{% url 'dashboard' %}"
+    };
+  </script>
   <script src="{% static 'js/script.js' %}"></script>
-  <script src="{% static 'js/login.js' %}"></script>
 </body>
 </html>

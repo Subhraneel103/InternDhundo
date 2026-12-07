@@ -40,9 +40,7 @@ class Command(BaseCommand):
         else:
             raise CommandError("Unsupported file format. Provide a .csv or .json file.")
 
-        created_count = 0
-        updated_count = 0
-
+        internships: list[Internship] = []
         for idx, row in enumerate(records, start=1):
             external_id = int(row.get("internship_id") or row.get("external_id") or idx)
             location = str(row.get("location") or "Remote").strip()
@@ -54,31 +52,44 @@ class Command(BaseCommand):
             else:
                 is_remote = str(raw_remote).strip().lower() in ("1", "true", "yes")
 
-            defaults = {
-                "title": str(row.get("title", "")).strip(),
-                "company": str(row.get("company", "")).strip(),
-                "location": location,
-                "is_remote": is_remote,
-                "stipend": str(row.get("stipend", "")).strip(),
-                "duration": str(row.get("duration", "")).strip(),
-                "required_skills": str(row.get("required_skills", "")).strip(),
-                "description": str(row.get("description", "")).strip(),
-                "apply_url": str(row.get("apply_url", "")).strip(),
-                "source": str(row.get("source") or source).strip(),
-                "is_active": True,
-            }
-            _, created = Internship.objects.update_or_create(
-                external_id=external_id,
-                defaults=defaults,
+            internships.append(
+                Internship(
+                    external_id=external_id,
+                    title=str(row.get("title", "")).strip(),
+                    company=str(row.get("company", "")).strip(),
+                    location=location,
+                    is_remote=is_remote,
+                    stipend=str(row.get("stipend", "")).strip(),
+                    duration=str(row.get("duration", "")).strip(),
+                    required_skills=str(row.get("required_skills", "")).strip(),
+                    description=str(row.get("description", "")).strip(),
+                    apply_url=str(row.get("apply_url", "")).strip(),
+                    source=str(row.get("source") or source).strip(),
+                    is_active=True,
+                )
             )
-            if created:
-                created_count += 1
-            else:
-                updated_count += 1
+
+        Internship.objects.bulk_create(
+            internships,
+            batch_size=250,
+            update_conflicts=True,
+            unique_fields=["external_id"],
+            update_fields=[
+                "title",
+                "company",
+                "location",
+                "is_remote",
+                "stipend",
+                "duration",
+                "required_skills",
+                "description",
+                "apply_url",
+                "source",
+                "is_active",
+            ],
+        )
 
         invalidate_catalog_cache()
         self.stdout.write(
-            self.style.SUCCESS(
-                f"Seeded internships: {created_count} created, {updated_count} updated."
-            )
+            self.style.SUCCESS(f"Seeded/updated {len(internships)} internships.")
         )
