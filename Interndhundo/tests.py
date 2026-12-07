@@ -617,3 +617,29 @@ class ProfileHashCachingTests(TestCase):
         with patch("Interndhundo.views.recommend_internships", return_value=[]) as mock_rec:
             self.client.post(reverse("regenerate_recommendations"))
             mock_rec.assert_called_once()
+
+
+class AsyncMatchingEndpointTests(TestCase):
+    def test_async_generate_requires_auth(self):
+        resp = self.client.post(reverse("generate_recommendations_async"))
+        self.assertEqual(resp.status_code, 401)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False)
+    def test_async_generate_persists_recommendations(self):
+        user = User.objects.create_user(
+            username="henry", password="StrongPassword!2026"
+        )
+        self.client.force_login(user)
+        app = Application.objects.create(
+            user=user,
+            full_name="Henry Ford",
+            email="henry@example.com",
+            skills="Python, Django, SQL",
+            interested_roles="Backend Developer",
+        )
+        resp = self.client.post(reverse("generate_recommendations_async"))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["status"], "ok")
+        self.assertGreater(data["count"], 0)
+        self.assertEqual(Recommendation.objects.filter(application=app).count(), data["count"])

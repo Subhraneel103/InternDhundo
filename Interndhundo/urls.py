@@ -17,6 +17,11 @@ urlpatterns = [
         views.regenerate_recommendations,
         name="regenerate_recommendations",
     ),
+    path(
+        "recommendations/generate/",
+        views.generate_recommendations_async,
+        name="generate_recommendations_async",
+    ),
     path("internships/", views.browse_internships, name="browse_internships"),
     path(
         "internships/<int:external_id>/track/",

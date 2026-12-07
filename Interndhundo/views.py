@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+from asgiref.sync import sync_to_async
 from django.contrib import messages
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.decorators import login_required
@@ -12,7 +13,11 @@ from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from .forms import ApplicationForm, RegisterForm
-from .ml_model.matcher import _load_catalog, recommend_internships
+from .ml_model.matcher import (
+    _load_catalog,
+    recommend_internships,
+    recommend_internships_async,
+)
 from .ml_model.resume_parser import RateLimitExceededError, parse_resume_pdf
 from .models import Application, Internship, InternshipTracker, Recommendation
 
@@ -57,6 +62,36 @@ def compute_profile_hash(application: Application) -> str:
     ).hexdigest()
 
 
+def _persist_recommendations(
+    application: Application, recommendations: list[dict], new_hash: str
+) -> None:
+    application.recommendations.all().delete()
+    Recommendation.objects.bulk_create(
+        [
+            Recommendation(
+                application=application,
+                internship_id=item["internship_id"],
+                title=item["title"],
+                company=item.get("company", ""),
+                location=item.get("location", ""),
+                is_remote=item.get("is_remote", True),
+                stipend=item.get("stipend", ""),
+                apply_url=item.get("apply_url", ""),
+                description=item["description"],
+                required_skills=item["required_skills"],
+                match_score=item["match_score"],
+                match_score_pct=item["match_score_pct"],
+                match_reason=item["match_reason"],
+                skill_gaps=item.get("skill_gaps", []),
+                pipeline_mode=item.get("pipeline_mode", "genai"),
+            )
+            for item in recommendations
+        ]
+    )
+    application.profile_hash = new_hash
+    application.save(update_fields=["profile_hash"])
+
+
 def _generate_and_save_recommendations(
     request, application: Application, force: bool = False
 ) -> None:
@@ -85,31 +120,7 @@ def _generate_and_save_recommendations(
             "Daily/minute AI quota reached; showing fast local keyword matches instead.",
         )
 
-    application.recommendations.all().delete()
-    Recommendation.objects.bulk_create(
-        [
-            Recommendation(
-                application=application,
-                internship_id=item["internship_id"],
-                title=item["title"],
-                company=item.get("company", ""),
-                location=item.get("location", ""),
-                is_remote=item.get("is_remote", True),
-                stipend=item.get("stipend", ""),
-                apply_url=item.get("apply_url", ""),
-                description=item["description"],
-                required_skills=item["required_skills"],
-                match_score=item["match_score"],
-                match_score_pct=item["match_score_pct"],
-                match_reason=item["match_reason"],
-                skill_gaps=item.get("skill_gaps", []),
-                pipeline_mode=item.get("pipeline_mode", "genai"),
-            )
-            for item in recommendations
-        ]
-    )
-    application.profile_hash = new_hash
-    application.save(update_fields=["profile_hash"])
+    _persist_recommendations(application, recommendations, new_hash)
 
 
 def index(request):
@@ -396,6 +407,39 @@ def regenerate_recommendations(request):
     _generate_and_save_recommendations(request, latest_application, force=True)
     messages.success(request, "AI recommendations regenerated!")
     return redirect("dashboard")
+
+
+async def generate_recommendations_async(request):
+    """Non-blocking ASGI endpoint for regenerating AI recommendations."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    user_id = await sync_to_async(
+        lambda: request.user.id if request.user.is_authenticated else None
+    )()
+    if user_id is None:
+        return JsonResponse({"error": "Authentication required."}, status=401)
+
+    latest_application = await sync_to_async(
+        lambda: Application.objects.filter(user_id=user_id).order_by("-id").first()
+    )()
+    if latest_application is None:
+        return JsonResponse({"error": "Please submit an application first."}, status=400)
+
+    recommendations = await recommend_internships_async(
+        latest_application, top_n=5, user_id=user_id
+    )
+    if recommendations is None:
+        return JsonResponse({"error": "AI model catalog unavailable."}, status=503)
+
+    new_hash = compute_profile_hash(latest_application)
+    await sync_to_async(_persist_recommendations)(
+        latest_application, recommendations, new_hash
+    )
+    mode = recommendations[0].get("pipeline_mode", "genai") if recommendations else "none"
+    return JsonResponse(
+        {"status": "ok", "count": len(recommendations), "pipeline_mode": mode}
+    )
 
 
 def register(request):

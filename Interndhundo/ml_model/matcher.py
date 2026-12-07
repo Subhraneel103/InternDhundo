@@ -216,12 +216,12 @@ def retrieve_candidates(
     return working_df.head(candidate_limit)
 
 
-def _rerank_with_gemini(
+def _prepare_gemini_chain(
     application: Any,
     candidates: pd.DataFrame,
     top_n: int,
-) -> list[dict[str, Any]]:
-    """Stage 2: Rerank candidates and generate personalized explanations via LangChain."""
+) -> tuple[Any, dict[str, Any], dict[int, Any]]:
+    """Build the LangChain prompt | structured LLM chain and payload."""
     from langchain_core.prompts import ChatPromptTemplate
     from langchain_google_genai import ChatGoogleGenerativeAI
 
@@ -258,19 +258,22 @@ def _rerank_with_gemini(
         temperature=0.2,
     )
     chain = prompt | llm.with_structured_output(RecommendationResponse)
-
-    parsed: RecommendationResponse = chain.invoke(
-        {
-            "top_n": top_n,
-            "applicant_profile": applicant_profile,
-            "candidates_text": "\n".join(candidate_lines),
-        }
-    )
-
+    payload = {
+        "top_n": top_n,
+        "applicant_profile": applicant_profile,
+        "candidates_text": "\n".join(candidate_lines),
+    }
     candidates_by_id = {
         int(row["internship_id"]): row for _, row in candidates.iterrows()
     }
+    return chain, payload, candidates_by_id
 
+
+def _merge_gemini_results(
+    parsed: RecommendationResponse,
+    candidates_by_id: dict[int, Any],
+    top_n: int,
+) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for item in parsed.recommendations[:top_n]:
         row = candidates_by_id.get(item.internship_id)
@@ -295,6 +298,28 @@ def _rerank_with_gemini(
             }
         )
     return results
+
+
+def _rerank_with_gemini(
+    application: Any,
+    candidates: pd.DataFrame,
+    top_n: int,
+) -> list[dict[str, Any]]:
+    """Stage 2: Rerank candidates and generate personalized explanations via LangChain."""
+    chain, payload, candidates_by_id = _prepare_gemini_chain(application, candidates, top_n)
+    parsed: RecommendationResponse = chain.invoke(payload)
+    return _merge_gemini_results(parsed, candidates_by_id, top_n)
+
+
+async def _rerank_with_gemini_async(
+    application: Any,
+    candidates: pd.DataFrame,
+    top_n: int,
+) -> list[dict[str, Any]]:
+    """Async Stage 2 reranker using LangChain ainvoke for Uvicorn ASGI."""
+    chain, payload, candidates_by_id = _prepare_gemini_chain(application, candidates, top_n)
+    parsed: RecommendationResponse = await chain.ainvoke(payload)
+    return _merge_gemini_results(parsed, candidates_by_id, top_n)
 
 
 def _fallback_recommendations(
@@ -377,5 +402,59 @@ def recommend_internships(
                 return genai_results
         except Exception:
             logger.exception("Gemini reranking failed; falling back to TF-IDF ranking.")
+
+    return _fallback_recommendations(candidates, top_n=top_n)
+
+
+async def recommend_internships_async(
+    application: Any,
+    top_n: int = 5,
+    candidate_limit: int = 20,
+    user_id: str | int | None = None,
+    rate_limiter: GeminiRateLimiter | None = None,
+) -> list[dict[str, Any]] | None:
+    """Async version of recommend_internships for non-blocking Uvicorn ASGI views."""
+    from asgiref.sync import sync_to_async
+
+    loaded = await sync_to_async(_load_catalog)()
+    if loaded is None:
+        return None
+
+    catalog_df, tfidf_vectorizer, tfidf_vectors = loaded
+    candidates = await sync_to_async(retrieve_candidates)(
+        application=application,
+        catalog_df=catalog_df,
+        tfidf_vectorizer=tfidf_vectorizer,
+        tfidf_vectors=tfidf_vectors,
+        candidate_limit=candidate_limit,
+    )
+
+    if os.environ.get("GEMINI_API_KEY"):
+        limiter = rate_limiter or get_rate_limiter()
+        effective_user_id = (
+            user_id if user_id is not None else getattr(application, "user_id", None)
+        )
+        allowed, limit_reason = await sync_to_async(limiter.acquire)(
+            user_id=effective_user_id
+        )
+        if not allowed:
+            logger.warning("Gemini API call skipped: %s", limit_reason)
+            return _fallback_recommendations(
+                candidates,
+                top_n=top_n,
+                reason=f"Matched via fast local ranking ({limit_reason})",
+                pipeline_mode="rate_limited",
+            )
+
+        try:
+            genai_results = await _rerank_with_gemini_async(
+                application=application,
+                candidates=candidates,
+                top_n=top_n,
+            )
+            if genai_results:
+                return genai_results
+        except Exception:
+            logger.exception("Async Gemini reranking failed; falling back to TF-IDF ranking.")
 
     return _fallback_recommendations(candidates, top_n=top_n)

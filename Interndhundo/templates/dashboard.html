@@ -95,9 +95,9 @@
         <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
           <h2 class="section__title" style="margin-bottom: 0;">Your AI-Powered Recommendations</h2>
           {% if application %}
-            <form method="post" action="{% url 'regenerate_recommendations' %}" style="margin: 0;">
+            <form id="regen-form" method="post" action="{% url 'regenerate_recommendations' %}" style="margin: 0;">
               {% csrf_token %}
-              <button type="submit" class="btn btn--secondary">Regenerate AI Matches</button>
+              <button type="submit" id="regen-btn" class="btn btn--secondary">Regenerate AI Matches</button>
             </form>
           {% endif %}
         </div>
@@ -260,6 +260,29 @@
   document.getElementById("nav-home").addEventListener("click", () => {
     window.location.href = "{% url 'dashboard' %}";
   });
+
+  const regenForm = document.getElementById("regen-form");
+  const regenBtn = document.getElementById("regen-btn");
+  if (regenForm && regenBtn) {
+    regenForm.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      const csrfInput = regenForm.querySelector('input[name="csrfmiddlewaretoken"]');
+      regenBtn.disabled = true;
+      regenBtn.textContent = "Matching with AI...";
+      try {
+        const resp = await fetch("{% url 'generate_recommendations_async' %}", {
+          method: "POST",
+          headers: csrfInput ? { "X-CSRFToken": csrfInput.value } : {},
+        });
+        if (resp.ok) {
+          window.location.reload();
+          return;
+        }
+      } catch (err) {}
+      // Fallback to standard form POST if async endpoint fails
+      regenForm.submit();
+    });
+  }
 </script>
 
 </body>
