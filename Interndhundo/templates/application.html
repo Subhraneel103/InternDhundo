@@ -41,6 +41,22 @@
           {% endfor %}
         {% endif %}
 
+        <div style="border: 1px dashed var(--border); border-radius: 12px; padding: 16px; margin-bottom: 22px; background: #fafafa;">
+          <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <div>
+              <strong>Auto-Fill from Resume (PDF, max 2 MB)</strong>
+              <p class="muted" style="margin: 4px 0 0; font-size: 13px;">
+                Upload your resume to populate your name, degree, skills, roles, and experience automatically.
+              </p>
+            </div>
+            <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+              <input type="file" id="resume-file" accept=".pdf,application/pdf" class="form-input" style="max-width: 240px; padding: 6px;" />
+              <button type="button" id="parse-resume-btn" class="btn btn--secondary">Parse &amp; Auto-Fill</button>
+            </div>
+          </div>
+          <p id="resume-status" class="muted" style="margin: 8px 0 0; font-size: 13px; display: none;"></p>
+        </div>
+
         <!-- FORM points to Django application view -->
         <form id="application-form" method="POST" action="{% url 'submit_application' %}" novalidate>
           {% csrf_token %}
@@ -196,6 +212,70 @@
         }
       });
     });
+
+    const parseBtn = document.getElementById("parse-resume-btn");
+    const resumeFile = document.getElementById("resume-file");
+    const resumeStatus = document.getElementById("resume-status");
+    if (parseBtn && resumeFile && resumeStatus) {
+      parseBtn.addEventListener("click", async function () {
+        const file = resumeFile.files && resumeFile.files[0];
+        if (!file) {
+          resumeStatus.textContent = "Please choose a PDF file first.";
+          resumeStatus.style.color = "#b91c1c";
+          resumeStatus.style.display = "block";
+          return;
+        }
+        const csrfInput = document.querySelector('#application-form input[name="csrfmiddlewaretoken"]');
+        const formData = new FormData();
+        formData.append("resume", file);
+
+        parseBtn.disabled = true;
+        parseBtn.textContent = "Parsing...";
+        resumeStatus.textContent = "Extracting profile from resume...";
+        resumeStatus.style.color = "";
+        resumeStatus.style.display = "block";
+
+        try {
+          const resp = await fetch("{% url 'parse_resume' %}", {
+            method: "POST",
+            headers: csrfInput ? { "X-CSRFToken": csrfInput.value } : {},
+            body: formData,
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            resumeStatus.textContent = data.error || "Could not parse resume.";
+            resumeStatus.style.color = "#b91c1c";
+            return;
+          }
+          const fieldMap = {
+            fullName: "fullName",
+            email: "email",
+            phone: "phone",
+            linkedin: "linkedin",
+            degree: "degree",
+            skills: "skills-input",
+            interestedRoles: "interestedRoles",
+            experience: "experience",
+            achievements: "achievements",
+          };
+          Object.entries(fieldMap).forEach(([key, elId]) => {
+            const val = data.fields && data.fields[key];
+            const el = document.getElementById(elId);
+            if (val && el) {
+              el.value = val;
+            }
+          });
+          resumeStatus.textContent = "Resume parsed! Review the fields below and click Submit Application.";
+          resumeStatus.style.color = "#15803d";
+        } catch (err) {
+          resumeStatus.textContent = "Network error while parsing resume.";
+          resumeStatus.style.color = "#b91c1c";
+        } finally {
+          parseBtn.disabled = false;
+          parseBtn.textContent = "Parse & Auto-Fill";
+        }
+      });
+    }
   </script>
 </body>
 </html>

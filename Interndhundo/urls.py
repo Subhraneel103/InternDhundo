@@ -9,6 +9,7 @@ urlpatterns = [
     path("login/", views.login_page, name="login"),
     path("dashboard/", views.dashboard, name="dashboard"),
     path("application/", views.application_page, name="application"),
+    path("application/parse-resume/", views.parse_resume, name="parse_resume"),
     path("register/", views.register, name="register"),
     path("submit-application/", views.submit_application, name="submit_application"),
     path(

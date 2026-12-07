@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
@@ -16,6 +17,7 @@ from .ml_model.matcher import (
     recommend_internships,
 )
 from .ml_model.rate_limiter import GeminiRateLimiter
+from .ml_model.resume_parser import ParsedResume, RateLimitExceededError
 from .models import Application, Internship, InternshipTracker, Recommendation
 
 
@@ -506,3 +508,70 @@ class BrowseAndTrackerTests(TestCase):
         self.assertFalse(
             InternshipTracker.objects.filter(user=self.user, external_id=7001).exists()
         )
+
+
+class ResumeParserTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="frank", password="StrongPassword!2026"
+        )
+        self.client.force_login(self.user)
+
+    def test_rejects_non_pdf_upload(self):
+        txt_file = SimpleUploadedFile("resume.txt", b"hello", content_type="text/plain")
+        resp = self.client.post(reverse("parse_resume"), data={"resume": txt_file})
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("PDF", resp.json()["error"])
+
+    def test_returns_429_when_rate_limited(self):
+        pdf_file = SimpleUploadedFile("resume.pdf", b"%PDF-1.4 fake", content_type="application/pdf")
+        with patch(
+            "Interndhundo.views.parse_resume_pdf",
+            side_effect=RateLimitExceededError("Daily limit reached."),
+        ):
+            resp = self.client.post(reverse("parse_resume"), data={"resume": pdf_file})
+        self.assertEqual(resp.status_code, 429)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": "test-key"}, clear=False)
+    def test_parse_resume_returns_extracted_fields(self):
+        from Interndhundo.ml_model.resume_parser import parse_resume_pdf
+
+        mock_parsed = ParsedResume(
+            fullName="Frank Example",
+            email="frank@example.com",
+            degree="B.Tech IT",
+            skills="Python, Django, SQL",
+            interestedRoles="Backend Intern",
+            experience="Built REST APIs",
+        )
+        mock_chain = MagicMock()
+        mock_chain.invoke.return_value = mock_parsed
+        mock_prompt = MagicMock()
+        mock_prompt.__or__.return_value = mock_chain
+        mock_prompt_cls = MagicMock()
+        mock_prompt_cls.from_messages.return_value = mock_prompt
+        mock_llm = MagicMock()
+        mock_llm.with_structured_output.return_value = MagicMock()
+        mock_llm_cls = MagicMock(return_value=mock_llm)
+
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "Interndhundo.ml_model.resume_parser.extract_text_from_pdf",
+            return_value="Frank Example\nB.Tech IT\nPython, Django, SQL",
+        ), patch(
+            "langchain_core.prompts.ChatPromptTemplate", mock_prompt_cls
+        ), patch(
+            "langchain_google_genai.ChatGoogleGenerativeAI", mock_llm_cls
+        ):
+            limiter = GeminiRateLimiter(
+                rpm_limit=10, rpd_limit=50, user_rpd_limit=10,
+                state_file=Path(tmpdir) / "rl.json",
+            )
+            fields = parse_resume_pdf(
+                SimpleUploadedFile("resume.pdf", b"%PDF-1.4", content_type="application/pdf"),
+                user_id=self.user.id,
+                rate_limiter=limiter,
+            )
+
+        self.assertEqual(fields["fullName"], "Frank Example")
+        self.assertEqual(fields["skills"], "Python, Django, SQL")
+        mock_chain.invoke.assert_called_once()

@@ -10,6 +10,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 from .forms import ApplicationForm, RegisterForm
 from .ml_model.matcher import _load_catalog, recommend_internships
+from .ml_model.resume_parser import RateLimitExceededError, parse_resume_pdf
 from .models import Application, Internship, InternshipTracker, Recommendation
 
 
@@ -275,6 +276,36 @@ def application_page(request):
         else {}
     )
     return render(request, "application.html", {"form_values": form_values})
+
+
+@login_required(login_url="login")
+def parse_resume(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed."}, status=405)
+
+    uploaded = request.FILES.get("resume")
+    if uploaded is None:
+        return JsonResponse({"error": "Please select a PDF resume file."}, status=400)
+
+    filename = (uploaded.name or "").lower()
+    if not filename.endswith(".pdf"):
+        return JsonResponse({"error": "Only PDF files (.pdf) are supported."}, status=400)
+
+    try:
+        fields = parse_resume_pdf(uploaded, user_id=request.user.id)
+    except ValueError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except RateLimitExceededError as exc:
+        return JsonResponse({"error": str(exc)}, status=429)
+    except RuntimeError as exc:
+        return JsonResponse({"error": str(exc)}, status=503)
+    except Exception:
+        return JsonResponse(
+            {"error": "Could not parse resume right now. Please fill fields manually."},
+            status=500,
+        )
+
+    return JsonResponse({"fields": fields})
 
 
 @login_required(login_url="login")
