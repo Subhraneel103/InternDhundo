@@ -32,12 +32,40 @@ class Application(models.Model):
         return f"Application by {self.full_name} ({self.user.username if self.user else 'Guest'})"
 
 
+class Internship(models.Model):
+    external_id = models.IntegerField(unique=True)
+    title = models.CharField(max_length=255)
+    company = models.CharField(max_length=255, blank=True, default="")
+    location = models.CharField(max_length=150, blank=True, default="Remote")
+    is_remote = models.BooleanField(default=True)
+    stipend = models.CharField(max_length=100, blank=True, default="")
+    duration = models.CharField(max_length=100, blank=True, default="")
+    required_skills = models.TextField(blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    apply_url = models.URLField(blank=True, default="")
+    source = models.CharField(max_length=64, blank=True, default="catalog")
+    is_active = models.BooleanField(default=True)
+    posted_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-posted_at", "external_id"]
+
+    def __str__(self):
+        company_part = f" at {self.company}" if self.company else ""
+        return f"{self.title}{company_part} ({self.location})"
+
+
 class Recommendation(models.Model):
     application = models.ForeignKey(
         Application, on_delete=models.CASCADE, related_name="recommendations"
     )
     internship_id = models.IntegerField()
     title = models.CharField(max_length=255)
+    company = models.CharField(max_length=255, blank=True, default="")
+    location = models.CharField(max_length=150, blank=True, default="")
+    is_remote = models.BooleanField(default=True)
+    stipend = models.CharField(max_length=100, blank=True, default="")
+    apply_url = models.URLField(blank=True, default="")
     description = models.TextField(blank=True)
     required_skills = models.TextField(blank=True)
     match_score = models.FloatField(default=0.0)

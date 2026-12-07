@@ -5,16 +5,18 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from django.contrib.auth.models import User
+from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
 from .ml_model.matcher import (
     RankedInternship,
     RecommendationResponse,
+    invalidate_catalog_cache,
     recommend_internships,
 )
 from .ml_model.rate_limiter import GeminiRateLimiter
-from .models import Application, Recommendation
+from .models import Application, Internship, Recommendation
 
 
 class SmokeTests(TestCase):
@@ -331,3 +333,101 @@ class AuthValidationTests(TestCase):
         self.client.force_login(user)
         auth_index = self.client.get(reverse("index"))
         self.assertContains(auth_index, f'auth: "{reverse("dashboard")}"')
+
+
+class InternshipCatalogAndFilteringTests(TestCase):
+    def tearDown(self):
+        invalidate_catalog_cache()
+
+    def test_seed_internships_command_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            feed_path = Path(tmpdir) / "feed.json"
+            feed_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "external_id": 5001,
+                            "title": "Backend Intern",
+                            "company": "Acme Corp",
+                            "location": "Bengaluru",
+                            "is_remote": False,
+                            "stipend": "INR 25,000/mo",
+                            "required_skills": "Python Django PostgreSQL",
+                            "description": "Build scalable REST APIs.",
+                            "apply_url": "https://example.com/apply/5001",
+                        },
+                        {
+                            "external_id": 5002,
+                            "title": "Remote ML Intern",
+                            "company": "CloudAI",
+                            "location": "Remote",
+                            "is_remote": True,
+                            "stipend": "INR 30,000/mo",
+                            "required_skills": "Python PyTorch NLP",
+                            "description": "Work on LLM pipelines.",
+                            "apply_url": "https://example.com/apply/5002",
+                        },
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            call_command("seed_internships", file=str(feed_path), source="test_feed")
+            call_command("seed_internships", file=str(feed_path), source="test_feed")
+
+            self.assertEqual(Internship.objects.count(), 2)
+            backend = Internship.objects.get(external_id=5001)
+            self.assertEqual(backend.company, "Acme Corp")
+            self.assertFalse(backend.is_remote)
+
+    @patch.dict("os.environ", {"GEMINI_API_KEY": ""}, clear=False)
+    def test_db_catalog_filters_by_remote_and_city_preference(self):
+        Internship.objects.create(
+            external_id=6001,
+            title="Python Intern",
+            company="LocalCo",
+            location="Mumbai",
+            is_remote=False,
+            stipend="INR 20,000/mo",
+            required_skills="Python Django",
+            description="On-site backend role.",
+            apply_url="https://example.com/6001",
+        )
+        Internship.objects.create(
+            external_id=6002,
+            title="Python Intern",
+            company="RemoteCo",
+            location="Remote",
+            is_remote=True,
+            stipend="INR 22,000/mo",
+            required_skills="Python FastAPI",
+            description="Remote backend role.",
+            apply_url="https://example.com/6002",
+        )
+        invalidate_catalog_cache()
+
+        remote_app = SimpleNamespace(
+            degree="B.Tech",
+            interested_roles="Backend",
+            skills="Python",
+            experience="",
+            achievements="",
+            preference="remote",
+            city="",
+        )
+        remote_results = recommend_internships(remote_app, top_n=2)
+        self.assertEqual(len(remote_results), 1)
+        self.assertEqual(remote_results[0]["company"], "RemoteCo")
+        self.assertEqual(remote_results[0]["apply_url"], "https://example.com/6002")
+
+        offline_app = SimpleNamespace(
+            degree="B.Tech",
+            interested_roles="Backend",
+            skills="Python",
+            experience="",
+            achievements="",
+            preference="offline",
+            city="Mumbai",
+        )
+        offline_results = recommend_internships(offline_app, top_n=2)
+        self.assertEqual(len(offline_results), 1)
+        self.assertEqual(offline_results[0]["company"], "LocalCo")

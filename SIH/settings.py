@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
 import os
+import sys
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -111,7 +112,14 @@ WSGI_APPLICATION = 'SIH.wsgi.application'
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 DB_ENGINE = os.environ.get('DB_ENGINE', 'sqlite').lower()
 
-if DATABASE_URL:
+if 'test' in sys.argv and not os.environ.get('USE_LIVE_DB_FOR_TESTS'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
+elif DATABASE_URL:
     parsed = urlparse(DATABASE_URL)
     query = parse_qs(parsed.query)
     db_options = {}

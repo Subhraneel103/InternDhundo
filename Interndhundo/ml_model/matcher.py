@@ -52,8 +52,48 @@ class RecommendationResponse(BaseModel):
     )
 
 
+def invalidate_catalog_cache() -> None:
+    """Clear the cached catalog and TF-IDF index so the next call reloads from DB/CSV."""
+    global _catalog_df, _tfidf_vectorizer, _tfidf_vectors
+    with _lock:
+        _catalog_df = None
+        _tfidf_vectorizer = None
+        _tfidf_vectors = None
+
+
+def _load_db_catalog() -> pd.DataFrame | None:
+    """Load active Internship rows from Django ORM if available and non-empty."""
+    try:
+        from django.conf import settings
+
+        if not settings.configured:
+            return None
+        from Interndhundo.models import Internship
+
+        rows = list(
+            Internship.objects.filter(is_active=True).values(
+                "external_id",
+                "title",
+                "company",
+                "location",
+                "is_remote",
+                "stipend",
+                "duration",
+                "required_skills",
+                "description",
+                "apply_url",
+            )
+        )
+        if not rows:
+            return None
+        df = pd.DataFrame(rows).rename(columns={"external_id": "internship_id"})
+        return df
+    except Exception:
+        return None
+
+
 def _load_catalog() -> tuple[pd.DataFrame, Any, Any] | None:
-    """Lazily load the internship dataset and build the in-memory TF-IDF index."""
+    """Lazily load active internships (DB first, CSV fallback) and build TF-IDF index."""
     global _catalog_df, _tfidf_vectorizer, _tfidf_vectors
 
     if _catalog_df is not None:
@@ -66,10 +106,25 @@ def _load_catalog() -> tuple[pd.DataFrame, Any, Any] | None:
         try:
             from sklearn.feature_extraction.text import TfidfVectorizer
 
-            catalog_path = COMPONENTS_DIR / "indexed_internships.csv"
-            df = pd.read_csv(catalog_path)
+            df = _load_db_catalog()
+            if df is None:
+                catalog_path = COMPONENTS_DIR / "indexed_internships.csv"
+                df = pd.read_csv(catalog_path)
+                for col, default in (
+                    ("company", ""),
+                    ("location", "Remote"),
+                    ("is_remote", True),
+                    ("stipend", ""),
+                    ("duration", ""),
+                    ("apply_url", ""),
+                ):
+                    if col not in df.columns:
+                        df[col] = default
+
             corpus = (
                 df["title"].fillna("")
+                + " "
+                + df["company"].fillna("")
                 + " "
                 + df["required_skills"].fillna("")
                 + " "
@@ -113,7 +168,7 @@ def retrieve_candidates(
     tfidf_vectors: Any = None,
     candidate_limit: int = 20,
 ) -> pd.DataFrame:
-    """Stage 1: Retrieve top candidate internships using TF-IDF (or keyword fallback)."""
+    """Stage 1: Retrieve top candidate internships using TF-IDF + preference filtering."""
     applicant_text = _build_applicant_text(application)
 
     if tfidf_vectorizer is not None and tfidf_vectors is not None:
@@ -138,12 +193,27 @@ def retrieve_candidates(
         if scores.max() > 0:
             scores = scores / scores.max()
 
-    fetch_count = min(candidate_limit * 2, len(catalog_df))
-    top_indices = np.argsort(scores)[-fetch_count:][::-1]
-    candidates = catalog_df.iloc[top_indices].copy()
-    candidates["retrieval_score"] = scores[top_indices]
-    candidates.drop_duplicates(subset=["title", "required_skills"], keep="first", inplace=True)
-    return candidates.head(candidate_limit)
+    # Apply preference/city filter when matching rows exist
+    working_df = catalog_df.copy()
+    working_df["retrieval_score"] = scores
+
+    pref = (getattr(application, "preference", "") or "").strip().lower()
+    city = (getattr(application, "city", "") or "").strip().lower()
+
+    if pref == "remote" and "is_remote" in working_df.columns:
+        remote_df = working_df[working_df["is_remote"] == True]  # noqa: E712
+        if not remote_df.empty:
+            working_df = remote_df
+    elif pref == "offline" and city and "location" in working_df.columns:
+        city_df = working_df[
+            working_df["location"].fillna("").str.lower().str.contains(city, regex=False)
+        ]
+        if not city_df.empty:
+            working_df = city_df
+
+    working_df.sort_values(by="retrieval_score", ascending=False, inplace=True)
+    working_df.drop_duplicates(subset=["title", "required_skills"], keep="first", inplace=True)
+    return working_df.head(candidate_limit)
 
 
 def _rerank_with_gemini(
@@ -210,6 +280,11 @@ def _rerank_with_gemini(
             {
                 "internship_id": int(row["internship_id"]),
                 "title": str(row["title"]),
+                "company": str(row.get("company") or ""),
+                "location": str(row.get("location") or "Remote"),
+                "is_remote": bool(row.get("is_remote", True)),
+                "stipend": str(row.get("stipend") or ""),
+                "apply_url": str(row.get("apply_url") or ""),
                 "description": str(row["description"]),
                 "required_skills": str(row["required_skills"]),
                 "match_score": round(float(item.match_score), 3),
@@ -239,6 +314,11 @@ def _fallback_recommendations(
             {
                 "internship_id": int(row["internship_id"]),
                 "title": str(row["title"]),
+                "company": str(row.get("company") or ""),
+                "location": str(row.get("location") or "Remote"),
+                "is_remote": bool(row.get("is_remote", True)),
+                "stipend": str(row.get("stipend") or ""),
+                "apply_url": str(row.get("apply_url") or ""),
                 "description": str(row["description"]),
                 "required_skills": str(row["required_skills"]),
                 "match_score": round(score, 3),

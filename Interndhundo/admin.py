@@ -1,5 +1,12 @@
 from django.contrib import admin
-from .models import Application, Recommendation
+from .models import Application, Internship, Recommendation
+
+
+@admin.register(Internship)
+class InternshipAdmin(admin.ModelAdmin):
+    list_display = ("external_id", "title", "company", "location", "is_remote", "stipend", "is_active")
+    list_filter = ("is_remote", "is_active", "source")
+    search_fields = ("title", "company", "location", "required_skills")
 
 
 @admin.register(Application)

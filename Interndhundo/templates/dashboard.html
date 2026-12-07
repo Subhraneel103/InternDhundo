@@ -119,6 +119,13 @@
                                 </span>
                             {% endif %}
                         </div>
+                        {% if item.company or item.location or item.stipend %}
+                            <p class="muted" style="margin: 4px 0 10px; font-size: 14px;">
+                                {% if item.company %}<strong>{{ item.company }}</strong>{% endif %}
+                                {% if item.location %}{% if item.company %} · {% endif %}{{ item.location }}{% endif %}
+                                {% if item.stipend %} · {{ item.stipend }}{% endif %}
+                            </p>
+                        {% endif %}
                         <div class="card__desc" style="margin-bottom: 12px;">{{ item.description }}</div>
                         <p><strong>Required Skills:</strong> {{ item.required_skills }}</p>
                         {% if item.match_reason %}
@@ -128,6 +135,13 @@
                             <p class="muted" style="margin-top: 6px; font-size: 14px;">
                                 <strong>Skills to build:</strong> {{ item.skill_gaps|join:", " }}
                             </p>
+                        {% endif %}
+                        {% if item.apply_url %}
+                            <div style="margin-top: 12px;">
+                                <a href="{{ item.apply_url }}" target="_blank" rel="noopener noreferrer" class="btn btn--primary">
+                                    Apply Now
+                                </a>
+                            </div>
                         {% endif %}
                     </div>
                 {% endfor %}
