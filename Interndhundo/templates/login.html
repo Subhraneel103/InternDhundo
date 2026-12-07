@@ -160,15 +160,31 @@
   <script
     async
     crossorigin="anonymous"
+    src="{{ clerk_frontend_api }}/npm/@clerk/ui@1/dist/ui.browser.js"
+  ></script>
+  <script
+    async
+    crossorigin="anonymous"
     data-clerk-publishable-key="{{ clerk_publishable_key }}"
     src="{{ clerk_frontend_api }}/npm/@clerk/clerk-js@6/dist/clerk.browser.js"
   ></script>
   <script>
     window.addEventListener("load", async function () {
-      if (!window.Clerk) return;
-      await window.Clerk.load();
-
       const statusEl = document.getElementById("clerk-status");
+      if (!window.Clerk) {
+        if (statusEl) statusEl.textContent = "Failed to load Clerk authentication script.";
+        return;
+      }
+      try {
+        await window.Clerk.load({
+          ui: window.__internal_ClerkUICtor
+            ? { ClerkUI: window.__internal_ClerkUICtor }
+            : undefined,
+        });
+      } catch (err) {
+        if (statusEl) statusEl.textContent = "Could not initialize Clerk: " + (err && err.message ? err.message : err);
+        return;
+      }
       const csrfToken = (document.getElementById("clerk-csrf") || {}).value || "";
       let syncing = false;
 
