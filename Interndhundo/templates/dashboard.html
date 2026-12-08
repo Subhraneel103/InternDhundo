@@ -176,10 +176,9 @@
                 {% endfor %}
             </div>
         {% else %}
-            <div class="allocated-list">
-                <p class="muted" style="text-align: center; padding: 10px 0;">
-                    You have no new recommendations. Please fill out an application to get your matches!
-                </p>
+            <div class="empty-state">
+                <p style="margin: 0 0 12px;">You have no AI recommendations yet.</p>
+                <a href="{% url 'application' %}" class="btn btn--primary">Complete Your Application</a>
             </div>
         {% endif %}
     </div>
@@ -195,7 +194,7 @@
       {% if tracked_internships %}
         <div class="recommendations-list">
           {% for tracked in tracked_internships %}
-            <div class="card fade-up" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+            <div class="card fade-up tracker-card">
               <div>
                 <div class="card__title" style="font-size: 20px;">{{ tracked.title }}</div>
                 {% if tracked.company or tracked.location %}
@@ -233,9 +232,9 @@
           {% endfor %}
         </div>
       {% else %}
-        <div class="allocated-list">
-          <p class="muted" style="text-align: center; padding: 10px 0;">
-            No saved or applied internships yet. Save a match above or <a href="{% url 'browse_internships' %}">browse all internships</a>.
+        <div class="empty-state">
+          <p style="margin: 0;">
+            No saved or applied internships yet. Save a match above or <a href="{% url 'browse_internships' %}" style="color: var(--blue); font-weight: 600;">browse all internships</a>.
           </p>
         </div>
       {% endif %}

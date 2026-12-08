@@ -10,7 +10,7 @@ content="width=device-width, initial-scale=1, shrink-to-fit=no"
 />
 <title>Intern ढूंढो — AI Internship Matching</title>
 <meta name="description" content="AI-powered internship matching platform." />
-<link rel="icon" href="Images/Ashoka-Stambha.jpeg" />
+<link rel="icon" href="{% static 'images/Ashoka-Stambha.jpeg' %}" />
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;600;700&family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/style.css' %}">
@@ -20,7 +20,7 @@ content="width=device-width, initial-scale=1, shrink-to-fit=no"
 <div class="container nav__inner">
 <div class="nav__brand" id="nav-home">
 <div class="brand__logo">
-    <!-- <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" alt="Ashoka Stambh"> -->
+    <img src="{% static 'images/Ashoka-Stambha.jpeg' %}" class="brand__img" alt="Ashoka Stambha">
 </div>
 <span class="brand__text">Intern ढूंढो</span>
 </div>
@@ -30,7 +30,7 @@ content="width=device-width, initial-scale=1, shrink-to-fit=no"
 <a href="#services" class="btn btn--ghost">Products/Services</a>
 <a href="#contact" class="btn btn--ghost">Contact</a>
 </div>
-<button id="ctaTop" class="btn btn--primary">Get Started</button>
+<button id="ctaTop" class="btn btn--primary">{% if user.is_authenticated %}Go to Dashboard{% else %}Get Started{% endif %}</button>
 </div>
 </nav>
 <section id="home" class="hero">
@@ -356,7 +356,7 @@ d="M9 5l7 7-7 7"/>
 <div class="nav__brand">
 <div class="brand__logo">
 <img
-src="./Images/Ashoka-Stambha.jpeg" class="brand__img" alt="Ashoka Stambh" />
+src="{% static 'images/Ashoka-Stambha.jpeg' %}" class="brand__img" alt="Ashoka Stambha" />
 </div>
 <span class="brand__text">Intern ढूंढो</span>
 </div>
@@ -391,10 +391,12 @@ src="./Images/Ashoka-Stambha.jpeg" class="brand__img" alt="Ashoka Stambh" />
 </div>
 </div>
 <div class="footer__bar">
-<p>© 2025 Intern ढूंढो. All rights reserved.</p>
+<p>© <span id="copyright-year">2026</span> Intern ढूंढो. All rights reserved.</p>
 </div>
 </footer>
   <script>
+    const yearEl = document.getElementById("copyright-year");
+    if (yearEl) yearEl.textContent = new Date().getFullYear();
     window.INTERNDHUNDO_ROUTES = {
       home: "{% url 'index' %}",
       auth: "{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}",
@@ -404,4 +406,3 @@ src="./Images/Ashoka-Stambha.jpeg" class="brand__img" alt="Ashoka Stambh" />
   <script src="{% static 'js/script.js' %}"></script>
 </body>
 </html>
-```
